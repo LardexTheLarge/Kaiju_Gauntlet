@@ -1,0 +1,282 @@
+# Kaiju Gauntlet: game plan
+
+This file is the plan for the project. Keep it in the GitHub repo.
+Any coding agent that works on the game must read this file first and follow it.
+Update this file when a decision changes.
+
+Last update: December 2026. Status: demo scope set. No code yet.
+
+---
+
+## 1. Goal
+
+Build **Kaiju Gauntlet**: a free-to-play **real-time multiplayer strategy game** for PC
+(browser first, Steam later). Kaiju means giant monsters. A gauntlet is a hard trial.
+
+The game must be fun and competitive. It must be **fair**: no player can buy power.
+Players can earn card levels and rewards by playing. Money, later, comes only from
+optional looks.
+
+The promise to players: **completely free, competitive, honest and fun.**
+People will support the game because of this promise and because the gameplay is good.
+Gameplay comes first. Prices and shop details come later, before release.
+
+## 2. The genre we compete in
+
+Clash Royale is a mix of four genres:
+
+- **Real-time strategy (RTS):** both players act at the same time.
+- **Card game:** each player builds a small deck before the match and draws from it.
+- **Tower defense:** each player defends their own towers and attacks the enemy towers.
+- **Lane battler:** units walk down lanes toward the towers.
+
+Store tags for this mix: "Real-Time Strategy, Card Game, Tower Defense, PvP".
+The closest PC game today is **Minion Masters** (free on Steam). That is our main rival on PC.
+
+Format facts to copy (the format, not the content):
+
+- A match is 1v1 and lasts about 3 to 4 minutes.
+- Each player has a small deck (Clash Royale uses 8 cards).
+- A resource refills over time and pays for each card played.
+- A short overtime decides a draw.
+
+## 3. Our promise
+
+- **No buying power. No paid card levels. No paid card packs.**
+- Card levels exist in the full game (see section 4). A player earns them by playing.
+  A player can never buy a level, a card, or an advantage with real money.
+- All cards and all levels can be earned by playing. No random paid packs.
+- Money, later, comes only from cosmetics (skins, emotes, visuals) and maybe a battle pass
+  that gives looks only.
+- The promise must be true in the code, not only in the marketing.
+
+## 4. Full game plans (not in the demo yet)
+
+These features are part of the full game. Do **not** build them in the demo.
+
+- **Card levels:** a card gains experience when it is used in matches. Higher levels need
+  more experience. The player earns a currency by playing and spends it to pay for a level.
+  A level also needs a goal (for example, win matches with the card, or finish a story chapter).
+  Details (numbers, currency name, amounts, goals) are open.
+- **Team-up moves:** when two different cards are on the battlefield at the same time, they
+  can do a special move together. The move starts by a button, or by itself when an enemy
+  comes near. Wait until the demo is playable and tested before deciding the pairs.
+- **Story campaign:** a cool short story played in bot matches. It teaches the game and
+  gives rewards (skins, badges, titles) that the player can show to opponents.
+
+## 5. The demo (what to build now)
+
+**Engine: Phaser** (see section 7). **Mode: friend match only.**
+
+The demo is for two players: the owner and one friend. Both play on different computers.
+
+1. One arena. Each player has 3 towers: 1 main tower and 2 side towers. Units and spells
+   can attack a side tower at any time. The main tower can be attacked only after one
+   side tower falls.
+2. **8 cards** (see section 6). Both players have all 8 cards in their deck.
+3. **All cards are level 1.** Both players see the same numbers on the same card.
+   No card upgrades.
+4. **No currency, no card levels, no team-ups, no bot, no story** in the demo.
+5. Resource: a bar called **Energy**. It refills over time, up to 10. Each card costs
+   Energy. Card cost is paid when the card is played.
+6. Match flow: lobby with a room code, the match, a win screen and a lose screen, a rematch
+   button. The match must also end on a time limit, with a short overtime for a draw.
+7. The game server runs one match for two players. Use the home PC first (section 9), then
+   Cloudflare (section 8).
+
+Do **not** build yet: accounts, shops, ranks, clans, seasons, 3D art, mobile apps,
+real-money purchases, story, bot, team-ups, card levels, in-game currency.
+
+## 6. The 8 demo cards (level 1, placeholder numbers)
+
+The owner will design the real cards later. These 8 cards are placeholders so the demo can
+be built and tested. The numbers are starting values. **Keep all card numbers in one data
+file**, so they are easy to change.
+
+Card types:
+
+- **Unit card:** puts a fighter on the field.
+- **Offensive card:** a spell. It does damage at a chosen spot, or drops a unit there.
+- **Support card:** a spell or building that helps friendly units or distracts enemies.
+
+| # | Card | Type | Cost | What it does |
+| --- | --- | --- | --- | --- |
+| 1 | Ember Hatchling | Unit | 2 | Fast, small melee fighter. Low health, medium damage. Attacks ground units and towers. |
+| 2 | Ironhide Calf | Unit | 3 | Basic all-rounder. Medium health, medium damage, medium speed. Attacks ground units and towers. |
+| 3 | Spore Sniper | Unit | 3 | Ranged attacker. Low health, medium damage. Attacks from a distance. Attacks ground units and towers. |
+| 4 | Shellback Brute | Unit | 4 | Slow tank. High health, low damage. Attacks **towers and buildings only**. Walks to the nearest enemy tower or building. |
+| 5 | Meteor Call | Offensive | 4 | A meteor falls on a chosen spot after a short delay. Big damage in a small circle. Deals less damage to towers. |
+| 6 | Rift Toss | Offensive | 3 | Opens a rift on a chosen spot. Small damage in a small circle, and drops one Ember Hatchling there. |
+| 7 | Mending Spring | Support | 3 | Places a healing circle on a chosen spot for a few seconds. Friendly units inside get a little health back each second. Does not heal towers. |
+| 8 | Decoy Totem | Support | 3 | Places a building on a chosen spot. It does not attack. Medium health. |
+
+Rules for the support cards:
+
+- **Decoy Totem** draws enemy attention. Enemy units that attack towers and units will walk
+  to it when it is near them. Enemy units that attack **towers and buildings only**
+  (like Shellback Brute) always go to it if it is on the field.
+- **Mending Spring** heals only friendly units, not towers. It does not stack on itself.
+
+Rules for spells:
+
+- **Meteor Call** and **Rift Toss** can be placed anywhere on the field. Both players see
+  the target circle before the effect lands, so the other player can react.
+- Spells can hit towers, but for less damage than units.
+
+Simple numbers to start (change later):
+
+- Towers: side tower 2000 health, main tower 3000 health. Side towers do more damage.
+- Energy: starts at 5, refills 1 point every 2.8 seconds, max 10.
+- Match: 3 minutes, then overtime with double Energy for 1 minute. The player with more
+  towers left wins. If tied, the tower with more health wins.
+
+## 7. Platform and tools
+
+**Browser game first.** A browser game needs no download, no store fee and no approval.
+The same code can later go into a Steam wrapper (for example Electron or Tauri).
+
+- **Client engine: Phaser (decided).** It is a 2D game engine for browser games. It is
+  faster to build with and easier to learn. The match is seen from above, so 2D is enough.
+- **Server:** Cloudflare Workers + Durable Objects. One room per match. It speaks over
+  WebSockets (a live two-way connection). It sleeps when no one plays, so idle time is free.
+- **Keep game rules separate from drawing code.** Cards, Energy, towers, spells and win
+  rules live in plain code. Phaser only draws the field and reads the player's input.
+- **Useful repos:**
+  - `marginsystems/threejs-game-rendering`: skills for making a three.js browser game look good.
+    Not needed for the demo. Use it later only if we move to 3D.
+  - `gamedev-skills/awesome-gamedev-agent-skills`: 82 skills for the whole job: build, test,
+    art, publish to itch.io, publish to Steam. Start with its `router` skill and its `game-loop` skill.
+
+### Why Phaser, and not three.js
+
+| | three.js | Phaser |
+| --- | --- | --- |
+| What it is | A 3D graphics library (draws 3D scenes, not a full game engine) | A 2D game engine (built for 2D games) |
+| View | 3D. Good for big monsters with real depth and camera moves | 2D. Top-down view, flat pictures and animation |
+| Built-in game tools | Few. You add your own tools for input, sound, scenes, physics, UI | Many. Sprites, animation, input, sound, scenes, physics and UI are ready |
+| Speed to a first playable match | Slower | Faster |
+
+The demo uses **Phaser**. We can move to three.js later if 3D kaiju visuals become a key
+part of how the game looks.
+
+## 8. Hosting options
+
+| Option | Cost | Good for | Weak point |
+| --- | --- | --- | --- |
+| Cloudflare Workers + Durable Objects | Free plan: 100,000 requests and 13,000 GB-seconds a day | First choice for public players. Real 1v1 matches, world-wide, no server to keep on | Code must run on Cloudflare. Free limits end when the game grows |
+| Home PC as server (see section 9) | $0, but the PC must stay on | Playtests with 1 friend, early demos | Your home network and IP are exposed. Not for many players |
+| Render free tier | Free | Web pages and a database | Free apps go to sleep after a short time and wake slowly. Bad for live matches |
+| Colyseus (open-source game server kit) | Free to run yourself; hosted from $15 a month | Later, when Cloudflare limits are reached | You must manage servers |
+
+Website hosting: Cloudflare Pages or itch.io. Both are free for a browser game.
+
+Be realistic: free hosting works for playtests and early players. With many players at
+the same time, hosting will cost something. Cloudflare's paid plan is cheap to start.
+
+## 9. Can my own PC be the server for one friend 1 to 5 miles away?
+
+**Yes.** At 1 to 5 miles, network delay is small (about 5 to 20 ms). The distance is not the problem.
+The problem is that your friend is on a different network, so their computer cannot see yours.
+You must open a way in. There are four ways, from safest to most open:
+
+1. **Same Wi-Fi (no setup).** Both players on your home network use your PC's local address.
+   Use this for the first test only.
+2. **A private virtual network (easiest for a friend).** Tools: Tailscale, ZeroTier, or Radmin VPN.
+   Both computers join the same private group. Your friend gets a private address for your PC.
+   No router change and no public IP. The connection is encrypted and not public.
+   **This is the recommended way for a friend 1 to 5 miles away.**
+   Free plan limits (checked December 2026):
+   - Tailscale Personal: free for up to 6 users. You install it on your PC and share only that PC.
+   - ZeroTier Personal: free for 10 devices on 1 network.
+   - Both free plans are for **personal, non-commercial use**. When the game sells anything,
+     move the server to Cloudflare or buy a paid plan.
+3. **A tunnel (no router change).** Tools: Cloudflare Tunnel, ngrok, or playit.gg.
+   Your PC runs a small program that makes a public address that points to your PC.
+   - Cloudflare Tunnel: free, good for a web page or browser game on a domain you own.
+   - ngrok: free plan gives 1 GB of data a month and 20,000 web requests. A game server
+     on a plain TCP port needs a payment method on file.
+   - playit.gg: made for game servers. Free plan gives 4 ports, but traffic goes through a
+     far data center, which can add delay.
+   The address is public, so add a password or room code.
+4. **Port forwarding (fastest, most open).** You open one port on your home router and send it
+   to your PC's local address. Your friend connects to your home's public IP address.
+   Risks:
+   - Your home IP address is visible.
+   - Many home internet plans share public IP addresses with other homes (this is called CGNAT).
+     On such a plan, port forwarding does not work. Ask your internet provider.
+   - Your home IP address can change.
+   - An open port is a door into your network. Open only the game port and use a password.
+   If the router allows it, only open the port while you play.
+
+What your PC needs to be a server:
+
+- The PC stays on and the game server program keeps running during the match.
+- Enough **upload speed** for the players. A card game sends very small data, so almost any
+  home connection is enough for 1 or 2 players. Video streams would need much more.
+- The game server program (for example a small Node.js server, or a local Cloudflare dev server).
+- A simple lobby: host makes a room code, friend types the code.
+- A firewall rule on your PC that allows the game server program.
+- For Tailscale or ZeroTier: the tool installed on your PC and on your friend's computer.
+  For a browser game, your friend only needs the link and the tool, not a download of the game.
+
+Limits of a home server:
+
+- Only good for playtests and a few friends. Not for public launch.
+- Your home internet and your PC must be reliable. If your PC restarts, the match is lost.
+- Never put personal files on the same open port. Run only the game server.
+
+Plan: use a home PC for friend playtests (option 2), and use Cloudflare for public players.
+Both run the **same game server code**, so the switch is easy.
+
+## 10. Getting to Steam
+
+Steam facts:
+
+- **$100 per game**, paid once. You get it back after the game earns $1,000.
+- Allow about **3 to 4 weeks** for signing, tax and bank checks before release.
+- A public **"Coming Soon" page is needed at least 2 weeks before launch**.
+  Put it up 6 to 12 months early, so players can add the game to their **wishlist**.
+  Steam sends wishlist players an email when the game launches or goes on sale.
+- **Steam Next Fest:** a free demo event with many players. Each game can join only once.
+  Join it when the demo is strong.
+- A free demo and a free-to-play base game fit our promise well.
+
+Getting attention before Steam:
+
+1. Put the browser demo on itch.io and share the link.
+2. Short clips on TikTok and YouTube: one match, one big play, 15 to 30 seconds.
+3. A Discord server for testers and feedback.
+4. Send the demo to small streamers who play card games or Clash Royale.
+5. Post in Clash Royale communities about a fair, no pay-to-win alternative. Be honest and polite.
+6. Then open the Steam "Coming Soon" page and send all traffic there.
+
+## 11. Rules we must follow
+
+- Do not copy Clash Royale's name, characters, art, sounds or logos. Copy the format, not the content.
+- Do not use the words "Clash" or "Royale" in the game name. The name is **Kaiju Gauntlet**.
+  Check that the name is free to use before the Steam page (trademark and name search).
+- Keep the fair-play promise in the code: no real-money purchase can give power or card levels.
+- Card levels and in-game currency, in the full game, are earned only by playing.
+- All card numbers live in one data file. No card number is hard-coded in the drawing code.
+- Both players in a match have the same card levels. In the demo, all cards are level 1.
+
+## 12. Open questions (decide later)
+
+1. Card level details for the full game: experience numbers, currency name, currency
+   amounts, and the goal for each level.
+2. Team-ups: which pairs, and which ones use a button or trigger by themselves.
+   Wait until the demo is tested.
+3. Bot: how strong it should be, and when to add it.
+4. Story: the world, the player, the enemy, and the rewards (skins, badges, titles).
+5. What cosmetic items we will sell, and at what price? (Later, before release.)
+6. The owner's own card set to replace these 8 placeholder cards.
+
+## 13. First steps (in order)
+
+1. Build the core match loop in Phaser on one PC, no network, with the 8 demo cards.
+   Test both sides on one keyboard first (a simple hot-seat mode is enough).
+2. Add the game server and a friend match with a room code on the same Wi-Fi.
+3. Test a friend match 1 to 5 miles away with a private virtual network (Tailscale or ZeroTier).
+4. Playtest the 8 cards. Change the numbers. Fix what is not fun.
+5. Put the same server on Cloudflare and publish the browser demo on itch.io.
+6. Then add the next feature the owner picks (bot, team-ups, levels, or story).
