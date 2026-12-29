@@ -1,0 +1,24 @@
+{
+  "name": "kaiju-gauntlet",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Kaiju Gauntlet browser demo: build a deck, defend your towers, break the enemy main tower.",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^6.0.1",
+    "@fontsource-variable/manrope": "^6.0.0",
+    "phaser": "^4.3.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

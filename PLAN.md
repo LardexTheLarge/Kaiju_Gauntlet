@@ -4,7 +4,7 @@ This file is the plan for the project. Keep it in the GitHub repo.
 Any coding agent that works on the game must read this file first and follow it.
 Update this file when a decision changes.
 
-Last update: December 2026. Status: demo scope set. No code yet.
+Last update: December 2026. Status: playable browser demo built (single-player vs a built-in opponent).
 
 ---
 
@@ -64,28 +64,42 @@ These features are part of the full game. Do **not** build them in the demo.
 - **Story campaign:** a cool short story played in bot matches. It teaches the game and
   gives rewards (skins, badges, titles) that the player can show to opponents.
 
-## 5. The demo (what to build now)
+## 5. The demo (built scope)
 
-**Engine: Phaser** (see section 7). **Mode: friend match only.**
+**Engine: Phaser** (see section 7). **Current build: single-player demo against a built-in opponent.**
 
-The demo is for two players: the owner and one friend. Both play on different computers.
+The full demo is planned as an online friend match for two players on different computers.
+For this playable browser build, the match starts straight from the Battle tab with no lobby or
+room code. A built-in opponent, **Vex, the Cinder Maw**, takes the second player's seat so one
+person can test the full match loop offline. The online friend match stays the next milestone.
 
 1. One arena. Each player has 3 towers: 1 main tower and 2 side towers. Units and spells
-   can attack a side tower at any time. The main tower can be attacked only after one
-   side tower falls.
-2. **8 cards** (see section 6). Both players have all 8 cards in their deck.
-3. **All cards are level 1.** Both players see the same numbers on the same card.
+   can attack a side tower at any time. The main tower is shielded and can be attacked only
+   after at least one side tower falls.
+2. **8 cards** (see section 6). Both sides play with all 8 cards. Each card has one unique
+   color, kept in the deck builder, the hand and on the battlefield.
+3. **All cards are level 1.** Both sides see the same numbers on the same card.
    No card upgrades.
-4. **No currency, no card levels, no team-ups, no bot, no story** in the demo.
-5. Resource: a bar called **Energy**. It refills over time, up to 10. Each card costs
-   Energy. Card cost is paid when the card is played.
-6. Match flow: lobby with a room code, the match, a win screen and a lose screen, a rematch
-   button. The match must also end on a time limit, with a short overtime for a draw.
-7. The game server runs one match for two players. Use the home PC first (section 9), then
-   Cloudflare (section 8).
+4. **No currency, no card levels, no team-ups, no story, no accounts, no shop** in the demo.
+   The built-in opponent is the one addition for offline single-player play.
+5. Resource: a bar called **Energy**. It starts at 5, refills over time, up to 10. Each card
+   costs Energy, paid when the card is played. Energy earns 1 point every 2.8 seconds in
+   regular time, 2× from 2:00 remaining, and 3× during overtime.
+6. Match flow: **Battle tab** (main tab on start) has a **Start Battle** button. It starts a
+   match only when Deck Slot 1 holds all 8 cards. **Cards & Decks** tab holds the collection
+   (inspect each card's description and stats), four deck slots, and the deck builder.
+   Slot 1 is the selected battle deck; Slots 2–4 show a popup that they are locked in the
+   demo. Slot 1 starts empty on first run and needs all 8 unique cards. Card faces in the
+   deck builder and hand show only name and cost (no art yet). The result screen offers
+   **Rematch** and **Back to Menu**.
+7. Match end: a match ends when either main tower is destroyed, or when overtime ends.
+   If overtime ends, the side that dealt the most tower damage wins; equal damage is a draw.
+   Regular time is 3:00, overtime is 1:00.
+8. The planned online server (home PC first, then Cloudflare: sections 8–9) is not part of
+   this local build.
 
-Do **not** build yet: accounts, shops, ranks, clans, seasons, 3D art, mobile apps,
-real-money purchases, story, bot, team-ups, card levels, in-game currency.
+Do **not** build yet: accounts, shops, ranks, clans, seasons, 3D card art, mobile apps,
+real-money purchases, story, team-ups, card levels, in-game currency.
 
 ## 6. The 8 demo cards (level 1, placeholder numbers)
 
@@ -99,16 +113,20 @@ Card types:
 - **Offensive card:** a spell. It does damage at a chosen spot, or drops a unit there.
 - **Support card:** a spell or building that helps friendly units or distracts enemies.
 
-| # | Card | Type | Cost | What it does |
-| --- | --- | --- | --- | --- |
-| 1 | Ember Hatchling | Unit | 2 | Fast, small melee fighter. Low health, medium damage. Attacks ground units and towers. |
-| 2 | Ironhide Calf | Unit | 3 | Basic all-rounder. Medium health, medium damage, medium speed. Attacks ground units and towers. |
-| 3 | Spore Sniper | Unit | 3 | Ranged attacker. Low health, medium damage. Attacks from a distance. Attacks ground units and towers. |
-| 4 | Shellback Brute | Unit | 4 | Slow tank. High health, low damage. Attacks **towers and buildings only**. Walks to the nearest enemy tower or building. |
-| 5 | Meteor Call | Offensive | 4 | A meteor falls on a chosen spot after a short delay. Big damage in a small circle. Deals less damage to towers. |
-| 6 | Rift Toss | Offensive | 3 | Opens a rift on a chosen spot. Small damage in a small circle, and drops one Ember Hatchling there. |
-| 7 | Mending Spring | Support | 3 | Places a healing circle on a chosen spot for a few seconds. Friendly units inside get a little health back each second. Does not heal towers. |
-| 8 | Decoy Totem | Support | 3 | Places a building on a chosen spot. It does not attack. Medium health. |
+| # | Card | Type | Color | Cost | What it does |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Ember Hatchling | Unit | Orange `#FF8A4C` | 2 | Fast, small melee fighter. Low health, medium damage. Attacks ground units, buildings and towers. |
+| 2 | Ironhide Calf | Unit | Sky blue `#38BDF8` | 3 | Basic all-rounder. Medium health, medium damage, medium speed. Attacks ground units, buildings and towers. |
+| 3 | Spore Sniper | Unit | Violet `#A78BFA` | 3 | Ranged attacker. Low health, medium damage, long reach. Attacks ground units, buildings and towers. |
+| 4 | Shellback Brute | Unit | Gold `#F5C518` | 4 | Slow tank. High health, low damage. Attacks **towers and buildings only**. Always walks to an enemy Decoy Totem when one is on the field. |
+| 5 | Meteor Call | Offensive | Red `#D92D3A` | 4 | A meteor falls on a chosen spot after a short delay. Big damage in a small circle. Deals less damage to towers. |
+| 6 | Rift Toss | Offensive | Deep red `#B4234F` | 3 | Opens a rift on a chosen spot. Small damage in a small circle, and drops one Ember Hatchling there. |
+| 7 | Mending Spring | Support | Green `#2FBF71` | 3 | Places a healing circle on a chosen spot for a few seconds. Friendly units inside get health back each second. Does not heal towers. |
+| 8 | Decoy Totem | Support | Lime green `#A3E635` | 3 | Places a building on your half. It does not attack. Medium health, expires after 15 seconds. |
+
+Color rule: offense cards use shades of red, support cards use shades of green, and unit
+cards use the other colors. Every card also stores its own text color (`ink`) for contrast.
+Cards show only their name and cost in the deck builder and in the battle hand.
 
 Rules for the support cards:
 
@@ -123,12 +141,38 @@ Rules for spells:
   the target circle before the effect lands, so the other player can react.
 - Spells can hit towers, but for less damage than units.
 
-Simple numbers to start (change later):
+Implemented level-1 demo numbers. All of these live in `src/game/data.ts`, not in the
+drawing or UI code:
 
-- Towers: side tower 2000 health, main tower 3000 health. Side towers do more damage.
-- Energy: starts at 5, refills 1 point every 2.8 seconds, max 10.
-- Match: 3 minutes, then overtime with double Energy for 1 minute. The player with more
-  towers left wins. If tied, the tower with more health wins.
+- **Towers:** side tower 2000 health, 58 damage, 0.85 s hit speed, 178 px range; main tower
+  3000 health, 42 damage, 1.0 s hit speed, 190 px range. Side towers do more damage. The
+  main tower is shielded until at least one side tower falls (for units and spells).
+- **Units:** Ember Hatchling 420 HP / 72 damage / 0.85 s hit speed; Ironhide Calf 860 HP /
+  96 damage / 1.1 s; Spore Sniper 390 HP / 88 damage / 1.2 s with a 120 px ranged attack;
+  Shellback Brute 1900 HP / 115 damage / 1.5 s, slow, attacks towers and buildings only.
+- **Offense spells:** Meteor Call 540 damage, 84 px radius, 35% damage to towers, 0.9 s
+  delay. Rift Toss 130 damage, 70 px radius, 50% damage to towers, 0.45 s delay, and spawns
+  one Ember Hatchling on the ground. Both show a telegraph on the target spot first and can
+  be placed anywhere in the arena.
+- **Decoy Totem:** 720 health, 15 s lifetime, 270 px taunt radius, cannot attack. Must be
+  placed on the caster's half of the arena.
+- **Support spell:** Mending Spring heals 85 health per second for 5 s in a 92 px circle.
+  It heals friendly units only, does not heal towers, does not stack, and can be placed
+  anywhere in the arena.
+- **Placement and lanes:** units must be placed on the caster's half. Units and buildings
+  cannot be placed on water or on a bridge. There are only two bridges, one on the left
+  and one on the right; units cross the river only at those bridges. Player towers are blue
+  and on the bottom half; enemy towers are red and on the top half.
+- **Energy:** starts at 5, max 10, 1 point every 2.8 s. It earns 2× from 2:00 remaining and
+  3× during overtime. The bar has 10 light-blue segments and a decimal number on the left.
+- **Match:** 3:00 regular time + 1:00 overtime. Destroying the enemy main tower wins.
+  When overtime ends, the side with more tower damage wins; equal damage is a draw.
+- **Deck and hand:** each match opens with 4 random cards in hand and the other 4 in a hidden
+  cycle. Playing a card sends it to the back of the hidden cycle and draws the front card
+  into hand. Hand and cycle always hold 4 + 4 distinct cards (all 8 cards), and the cycle
+  order is never shown until a card enters the hand.
+- **Opponent:** Vex, the Cinder Maw, uses a built-in heuristic opponent (`src/game/bot.ts`)
+  that sees only its own hand, Energy and cycle, so it plays by the same rules as the player.
 
 ## 7. Platform and tools
 
@@ -141,6 +185,11 @@ The same code can later go into a Steam wrapper (for example Electron or Tauri).
   WebSockets (a live two-way connection). It sleeps when no one plays, so idle time is free.
 - **Keep game rules separate from drawing code.** Cards, Energy, towers, spells and win
   rules live in plain code. Phaser only draws the field and reads the player's input.
+  In this build: numbers live in `src/game/data.ts`; rules live in `src/game/engine.ts`,
+  `src/game/pathing.ts`, `src/game/rng.ts` and `src/game/bot.ts`; Phaser drawing lives in
+  `src/ui/arena-scene.ts`; the menu, deck builder and battle HUD live in `src/app.ts`,
+  `src/ui/battle.ts`, `src/ui/illustrations.ts` and `src/styles.css`. Unit tests are in
+  `src/game/engine.test.ts`. Stack: Vite, TypeScript, Phaser 4, Vitest.
 - **Useful repos:**
   - `marginsystems/threejs-game-rendering`: skills for making a three.js browser game look good.
     Not needed for the demo. Use it later only if we move to 3D.
@@ -266,17 +315,19 @@ Getting attention before Steam:
    amounts, and the goal for each level.
 2. Team-ups: which pairs, and which ones use a button or trigger by themselves.
    Wait until the demo is tested.
-3. Bot: how strong it should be, and when to add it.
+3. Bot: how strong it should be. The current demo includes a built-in opponent (Vex) for
+   single-player play; difficulty tuning is still open.
 4. Story: the world, the player, the enemy, and the rewards (skins, badges, titles).
 5. What cosmetic items we will sell, and at what price? (Later, before release.)
 6. The owner's own card set to replace these 8 placeholder cards.
 
 ## 13. First steps (in order)
 
-1. Build the core match loop in Phaser on one PC, no network, with the 8 demo cards.
-   Test both sides on one keyboard first (a simple hot-seat mode is enough).
-2. Add the game server and a friend match with a room code on the same Wi-Fi.
+1. **Done in this build:** core match loop in Phaser on one PC, no network, with the 8 demo
+   cards, a deck builder and a single-player match against the built-in opponent Vex.
+2. Add the game server and a friend match with a room code on the same Wi-Fi. This replaces
+   the built-in opponent for two-player play.
 3. Test a friend match 1 to 5 miles away with a private virtual network (Tailscale or ZeroTier).
 4. Playtest the 8 cards. Change the numbers. Fix what is not fun.
 5. Put the same server on Cloudflare and publish the browser demo on itch.io.
-6. Then add the next feature the owner picks (bot, team-ups, levels, or story).
+6. Then add the next feature the owner picks (team-ups, levels, or story).
