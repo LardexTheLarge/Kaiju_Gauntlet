@@ -2,6 +2,14 @@ import type { CardDefinition, CardId } from '../game/data';
 
 let artCounter = 0;
 
+/**
+ * Standalone SVG of just the card character (no card background or frame).
+ * The arena uses it as the unit and building art.
+ */
+export function cardCharacterSvg(card: CardDefinition): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 160" width="120" height="160">${emblem(card.id, card.ink)}</svg>`;
+}
+
 /** Simple built-in card art. Fills the whole card face; app.ts adds the name and cost. */
 export function cardArt(card: CardDefinition, className = 'card-art'): string {
   artCounter += 1;

@@ -60,7 +60,7 @@ function bankEntryY(half: 'top' | 'bottom'): number {
  * enters the river outside a bridge. The final target is returned directly
  * when both the unit and its target are on the same side of the river.
  */
-export function nextWaypoint(pos: Point, target: Point): Point {
+export function nextWaypoint(pos: Point, target: Point, laneBridge?: Bridge): Point {
   const fromHalf = arenaHalfAt(pos.y);
   const goalHalf = arenaHalfAt(target.y);
 
@@ -90,7 +90,8 @@ export function nextWaypoint(pos: Point, target: Point): Point {
   }
 
   // Opposite halves: line up with the chosen bridge, cross it, then walk on.
-  const bridge = bestBridgeFor(pos.x, target.x);
+  // A unit that marches down its own lane passes laneBridge to keep its lane.
+  const bridge = laneBridge ?? bestBridgeFor(pos.x, target.x);
   const entryY = bankEntryY(fromHalf);
   const exitY = bankEntryY(goalHalf);
   if (Math.abs(pos.x - bridge.x) > 3.5) {
@@ -127,12 +128,19 @@ export function toPlayableGround(x: number, y: number, clearance = 0): Point {
   return { x: px, y: py };
 }
 
+/** Sides of the opponent's half that are open for deployment. */
+export interface DeploymentOpenings {
+  left: boolean;
+  right: boolean;
+}
+
 /** True when a point is a legal place to put a card for the given team. */
 export function canPlaceCardAt(
   card: { type: 'unit' | 'offense' | 'support'; spell?: unknown; building?: unknown },
   team: Team,
   x: number,
   y: number,
+  openings?: DeploymentOpenings,
 ): boolean {
   const b = ARENA.bounds;
   if (x < b.left || x > b.right || y < b.top || y > b.bottom) return false;
@@ -140,11 +148,21 @@ export function canPlaceCardAt(
   // Offense spells (Meteor Call, Rift Toss) and Mending Spring can be placed anywhere.
   if (card.spell) return true;
 
-  // Units and buildings must be on the caster's half of the arena.
+  const playerOwnHalfMinY = ARENA.riverBottom + ARENA.deployRiverPadding;
+  const enemyHalfMaxY = ARENA.riverTop - ARENA.deployRiverPadding;
+
+  // Units and buildings can always go on the caster's own half.
   if (team === 'player') {
-    return y >= ARENA.riverBottom + ARENA.deployRiverPadding;
+    if (y >= playerOwnHalfMinY) return true;
+    if (y > enemyHalfMaxY) return false; // river band
+  } else {
+    if (y <= enemyHalfMaxY) return true;
+    if (y < playerOwnHalfMinY) return false; // river band
   }
-  return y <= ARENA.riverTop - ARENA.deployRiverPadding;
+
+  // On the opponent's half, only a side whose side tower is destroyed is open.
+  const side = x < ARENA.width / 2 ? 'left' : 'right';
+  return Boolean(openings && openings[side]);
 }
 
 /** Center of the tile that contains an arena point (18 x 32 tile grid). */

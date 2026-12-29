@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ARENA, getCard, type CardId, type Team } from '../game/data';
+import { ARENA, CARDS, getCard, type CardId, type Team } from '../game/data';
 import type {
   BattleEvent,
   MatchEngine,
@@ -9,6 +9,7 @@ import type {
 } from '../game/engine';
 import { canPlaceCardAt, snapToTile } from '../game/pathing';
 import { createRng } from '../game/rng';
+import { cardCharacterSvg } from './card-art';
 
 export interface ArenaBridge {
   engine: MatchEngine;
@@ -30,27 +31,32 @@ interface TeamPalette {
 
 const TEAM_PALETTES: Record<Team, TeamPalette> = {
   player: {
-    primary: 0x38bdf8,
-    light: 0xbae6fd,
-    deep: 0x0c4a6e,
-    base: 0x132b36,
-    baseTop: 0x254656,
-    line: 0x7dd3fc,
-    primaryCss: '#38BDF8',
-    lightCss: '#BAE6FD',
+    primary: 0x2563eb,
+    light: 0x93c5fd,
+    deep: 0x0f2f6b,
+    base: 0x1d4ed8,
+    baseTop: 0x3b82f6,
+    line: 0xbfdbfe,
+    primaryCss: '#2563EB',
+    lightCss: '#93C5FD',
   },
   enemy: {
-    primary: 0xf87171,
-    light: 0xfecaca,
-    deep: 0x7f1d1d,
-    base: 0x3a2022,
-    baseTop: 0x5c3136,
-    line: 0xfca5a5,
-    primaryCss: '#F87171',
-    lightCss: '#FECACA',
+    primary: 0xdc2626,
+    light: 0xfca5a5,
+    deep: 0x5c1010,
+    base: 0xb91c1c,
+    baseTop: 0xef4444,
+    line: 0xfecaca,
+    primaryCss: '#DC2626',
+    lightCss: '#FCA5A5',
   },
 };
 
+/** Both halves share one light blue field with a dark blue tile grid. */
+const FIELD = 0xbfe3f2;
+const GRID_LINE = 0x1d4e89;
+const ROAD = 0xeaf6fd;
+const ROAD_EDGE = 0x5b93c4;
 const GOLD = 0xfde68a;
 const CREAM = 0xfff3d6;
 const TAU = Math.PI * 2;
@@ -138,9 +144,24 @@ interface FloaterFx {
 }
 
 interface TowerTextEntry {
-  label: Phaser.GameObjects.Text;
-  status: Phaser.GameObjects.Text;
   hp: Phaser.GameObjects.Text;
+}
+
+interface TowerBarLayout {
+  barW: number;
+  barH: number;
+  barX: number;
+  barY: number;
+}
+
+/** Shared health bar layout for a tower, used by the bar and the health text. */
+function towerBarLayout(tower: TowerEntity): TowerBarLayout {
+  const isMain = tower.slot === 'main';
+  const barW = tower.radius * (isMain ? 2.7 : 2.5);
+  const barH = 18;
+  const barX = tower.x - barW / 2;
+  const barY = tower.y - tower.radius * (isMain ? 1.95 : 1.85) - barH;
+  return { barW, barH, barX, barY };
 }
 
 interface HoverState {
@@ -159,9 +180,11 @@ export class ArenaScene extends Phaser.Scene {
   private fieldG!: Phaser.GameObjects.Graphics;
   private towerG!: Phaser.GameObjects.Graphics;
   private unitG!: Phaser.GameObjects.Graphics;
+  private unitOverG!: Phaser.GameObjects.Graphics;
   private wardG!: Phaser.GameObjects.Graphics;
   private fxG!: Phaser.GameObjects.Graphics;
 
+  private unitSprites = new Map<number, Phaser.GameObjects.Image>();
   private towerTexts = new Map<string, TowerTextEntry>();
   private rings: RingFx[] = [];
   private particles: ParticleFx[] = [];
@@ -182,6 +205,15 @@ export class ArenaScene extends Phaser.Scene {
     return this.bridge.engine;
   }
 
+  /** Card characters are loaded as unit and building art. */
+  preload(): void {
+    for (const card of CARDS) {
+      if (!card.unit && !card.building) continue;
+      const svg = cardCharacterSvg(card);
+      this.load.image(`char-${card.id}`, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+    }
+  }
+
   create(): void {
     this.baseG = this.add.graphics().setDepth(0);
     this.waterG = this.add.graphics().setDepth(1);
@@ -189,6 +221,7 @@ export class ArenaScene extends Phaser.Scene {
     this.fieldG = this.add.graphics().setDepth(3);
     this.towerG = this.add.graphics().setDepth(6);
     this.unitG = this.add.graphics().setDepth(8);
+    this.unitOverG = this.add.graphics().setDepth(11);
     this.wardG = this.add.graphics().setDepth(10);
     this.fxG = this.add.graphics().setDepth(12);
 
@@ -247,128 +280,72 @@ export class ArenaScene extends Phaser.Scene {
     const g = this.baseG;
     const W = ARENA.width;
     const H = ARENA.height;
+    const tile = ARENA.tile;
 
-    g.fillStyle(0x040a0c, 1);
+    // One light blue field on both halves, straight to the canvas edges.
+    g.fillStyle(FIELD, 1);
     g.fillRect(0, 0, W, H);
 
-    // Rounded arena floor.
-    g.fillStyle(0x0a171a, 1);
-    g.fillRoundedRect(6, 6, W - 12, H - 12, 28);
-
-    // Enemy half: warm ember-stained stone. Player half: cool ocean-stained stone.
-    g.fillStyle(0x2a171a, 1);
-    g.fillRoundedRect(9, 9, W - 18, ARENA.riverTop - 9, { tl: 23, tr: 23, bl: 0, br: 0 });
-    g.fillStyle(0x0d222c, 1);
-    g.fillRoundedRect(9, ARENA.riverBottom, W - 18, H - ARENA.riverBottom - 9, {
-      tl: 0,
-      tr: 0,
-      bl: 23,
-      br: 23,
-    });
-
-    // Soft territory glows under the towers.
-    const tile = ARENA.tile;
-    const tp = ARENA.towerPositions;
+    // Visible roads: main tower -> side tower -> bridge on the matching side.
     for (const team of ['enemy', 'player'] as Team[]) {
-      const mainPos = tp[team].main;
-      g.fillStyle(team === 'enemy' ? 0x4c2427 : 0x12384a, team === 'enemy' ? 0.32 : 0.36);
-      g.fillEllipse(mainPos.x, mainPos.y, W * 0.82, tile * 7.5);
-      for (const slot of ['left', 'right'] as const) {
-        const pos = tp[team][slot];
-        g.fillStyle(team === 'enemy' ? 0x421f22 : 0x103447, team === 'enemy' ? 0.26 : 0.28);
-        g.fillEllipse(pos.x, pos.y, tile * 8.5, tile * 5.2);
+      const tp = ARENA.towerPositions[team];
+      const bankY = team === 'player' ? ARENA.riverBottom + 16 : ARENA.riverTop - 16;
+      for (const side of ['left', 'right'] as const) {
+        const bridge = ARENA.bridges.find((candidate) => candidate.id === side);
+        if (!bridge) continue;
+        this.drawRoad(g, [
+          [tp.main.x, tp.main.y],
+          [tp[side].x, tp[side].y],
+          [bridge.x, bankY],
+        ]);
       }
     }
 
-    // Faint ward rings around main towers.
-    for (const team of ['enemy', 'player'] as Team[]) {
-      const p = TEAM_PALETTES[team];
-      const mainPos = tp[team].main;
-      g.lineStyle(1.5, p.primary, team === 'enemy' ? 0.08 : 0.09);
-      g.strokeCircle(mainPos.x, mainPos.y, tile * 4.2);
-      g.lineStyle(1, p.primary, 0.05);
-      g.strokeCircle(mainPos.x, mainPos.y, tile * 4.9);
-    }
-
-    // Placement grid: one line per tile, a little stronger every 4 tiles.
+    // Dark blue tile grid across the whole field.
     for (let col = 0; col <= ARENA.cols; col += 1) {
       const x = col * tile;
-      g.lineStyle(1, 0xbfe6ee, col % 4 === 0 ? 0.075 : 0.04);
-      g.lineBetween(x, 10, x, H - 10);
+      g.lineStyle(col % 4 === 0 ? 2 : 1.2, GRID_LINE, col % 4 === 0 ? 0.42 : 0.24);
+      g.lineBetween(x, 0, x, H);
     }
     for (let row = 0; row <= ARENA.rows; row += 1) {
       const y = row * tile;
-      g.lineStyle(1, 0xbfe6ee, row % 4 === 0 ? 0.075 : 0.04);
-      g.lineBetween(10, y, W - 10, y);
+      g.lineStyle(row % 4 === 0 ? 2 : 1.2, GRID_LINE, row % 4 === 0 ? 0.42 : 0.24);
+      g.lineBetween(0, y, W, y);
     }
+  }
 
-    // Scattered stone etchings, kept away from tower bases and bridge mouths.
-    const towerPoints: Array<{ x: number; y: number }> = [
-      ...Object.values(ARENA.towerPositions.enemy),
-      ...Object.values(ARENA.towerPositions.player),
-    ];
-    const rng = createRng(0x0c0ffee);
-    for (let i = 0; i < 90; i += 1) {
-      const x = 24 + rng() * (W - 48);
-      const topHalf = i % 2 === 0;
-      const y = topHalf
-        ? 22 + rng() * (ARENA.riverTop - 44)
-        : ARENA.riverBottom + 22 + rng() * (H - ARENA.riverBottom - 44);
-      const nearTower = towerPoints.some((p) => Math.hypot(p.x - x, p.y - y) < 70);
-      if (nearTower) continue;
-      const length = 8 + rng() * 18;
-      const angle = (rng() - 0.5) * 1.1;
-      const x2 = x + Math.cos(angle) * length;
-      const y2 = y + Math.sin(angle) * length;
-      g.lineStyle(1.3, topHalf ? 0xffb39a : 0x8bd6ff, 0.045 + rng() * 0.035);
-      g.lineBetween(x, y, x2, y2);
-      if (rng() > 0.55) {
-        g.lineBetween(x + 4, y + 4, x + length * 0.55, y + 7);
-      }
-    }
-
-    // Lava cracks on the enemy half and tide cracks on the player half.
-    const crackRng = createRng(0x5eedc0de);
-    for (let i = 0; i < 10; i += 1) {
-      const team: Team = i % 2 === 0 ? 'enemy' : 'player';
-      const minY = team === 'enemy' ? 24 : ARENA.riverBottom + 24;
-      const maxY = team === 'enemy' ? ARENA.riverTop - 24 : H - 24;
-      let cx = 28 + crackRng() * (W - 56);
-      let cy = minY + crackRng() * (maxY - minY);
-      const nearTower = towerPoints.some((p) => Math.hypot(p.x - cx, p.y - cy) < 66);
-      if (nearTower) continue;
-      const points: Array<[number, number]> = [[cx, cy]];
-      const segments = 3 + Math.floor(crackRng() * 3);
-      for (let s = 0; s < segments; s += 1) {
-        cx = clamp(cx + (crackRng() - 0.5) * 44, 16, W - 16);
-        cy = clamp(cy + (crackRng() - 0.5) * 40, minY, maxY);
-        points.push([cx, cy]);
-      }
-      const glowColor = team === 'enemy' ? 0xff7a45 : 0x38bdf8;
-      strokePoly(g, points, 0x070d0f, 0.65, 4, false);
-      strokePoly(g, points, glowColor, team === 'enemy' ? 0.34 : 0.22, 1.4, false);
+  /** Draws a pale road with a dark edge, with round joints at the bends. */
+  private drawRoad(g: Phaser.GameObjects.Graphics, points: Array<[number, number]>): void {
+    const stroke = (width: number, color: number, alpha: number): void => {
+      g.lineStyle(width, color, alpha);
+      g.beginPath();
+      g.moveTo(points[0][0], points[0][1]);
+      for (let i = 1; i < points.length; i += 1) g.lineTo(points[i][0], points[i][1]);
+      g.strokePath();
+    };
+    stroke(46, ROAD_EDGE, 0.8);
+    stroke(38, ROAD, 1);
+    for (let i = 1; i < points.length - 1; i += 1) {
+      g.fillStyle(ROAD_EDGE, 0.8);
+      g.fillCircle(points[i][0], points[i][1], 23);
+      g.fillStyle(ROAD, 1);
+      g.fillCircle(points[i][0], points[i][1], 19);
     }
   }
 
   private drawStaticDetails(): void {
     const g = this.detailG;
     const W = ARENA.width;
-    const H = ARENA.height;
     const riverTop = ARENA.riverTop;
     const riverBottom = ARENA.riverBottom;
 
-    // Stone river banks.
-    g.fillStyle(0x1d3034, 1);
-    g.fillRect(8, riverTop - 6, W - 16, 6);
-    g.fillRect(8, riverBottom, W - 16, 6);
-    g.lineStyle(1.5, 0x8fb6b9, 0.28);
-    g.lineBetween(10, riverTop, W - 10, riverTop);
-    g.lineBetween(10, riverBottom, W - 10, riverBottom);
-    g.lineStyle(1, 0x03090b, 0.55);
-    g.lineBetween(10, riverTop + 3, W - 10, riverTop + 3);
-    g.lineBetween(10, riverBottom - 3, W - 10, riverBottom - 3);
-
-    this.drawRiverWardStones(g);
+    // River banks.
+    g.fillStyle(0x0f3e63, 1);
+    g.fillRect(0, riverTop - 5, W, 5);
+    g.fillRect(0, riverBottom, W, 5);
+    g.lineStyle(1.6, 0x0b2a45, 0.85);
+    g.lineBetween(0, riverTop, W, riverTop);
+    g.lineBetween(0, riverBottom, W, riverBottom);
 
     // Bridges: the only safe crossings.
     for (const bridge of ARENA.bridges) {
@@ -378,145 +355,61 @@ export class ArenaScene extends Phaser.Scene {
       const bottom = riverBottom + 14;
       const height = bottom - top;
 
-      g.fillStyle(0x030708, 0.5);
+      g.fillStyle(0x0b2a45, 0.35);
       g.fillRoundedRect(x - hw, top + 5, hw * 2, height, 12);
 
       // Stone landings at both banks.
-      g.fillStyle(0x21363a, 1);
+      g.fillStyle(0xcfd8de, 1);
       g.fillRoundedRect(x - hw - 12, top - 10, hw * 2 + 24, 15, 6);
       g.fillRoundedRect(x - hw - 12, bottom - 5, hw * 2 + 24, 15, 6);
-      g.lineStyle(1.2, 0x7fa3a7, 0.28);
+      g.lineStyle(1.4, 0x3b6f9c, 0.7);
       g.strokeRoundedRect(x - hw - 12, top - 10, hw * 2 + 24, 15, 6);
       g.strokeRoundedRect(x - hw - 12, bottom - 5, hw * 2 + 24, 15, 6);
 
       // Deck.
-      g.fillStyle(0x2a1d17, 1);
+      g.fillStyle(0x5b3f2c, 1);
       g.fillRoundedRect(x - hw + 3, top, hw * 2 - 6, height, 9);
-      g.fillStyle(0x4a3427, 1);
+      g.fillStyle(0x8a6244, 1);
       g.fillRoundedRect(x - hw + 8, top + 3, hw * 2 - 16, height - 6, 7);
 
       // Planks.
       for (let y = top + 13; y < bottom - 5; y += 9) {
-        g.lineStyle(1.4, 0x1b120d, 0.55);
+        g.lineStyle(1.4, 0x3a2417, 0.55);
         g.lineBetween(x - hw + 10, y, x + hw - 10, y);
-        g.lineStyle(1, 0xf0c896, 0.18);
+        g.lineStyle(1, 0xf0c896, 0.22);
         g.lineBetween(x - hw + 12, y + 2, x + hw - 12, y + 2);
       }
 
       // Rails and caps.
-      g.fillStyle(0x1a120e, 1);
+      g.fillStyle(0x3a2417, 1);
       g.fillRoundedRect(x - hw + 1, top + 3, 7, height - 6, 3);
       g.fillRoundedRect(x + hw - 8, top + 3, 7, height - 6, 3);
-      g.lineStyle(1.4, 0xe8c08f, 0.55);
+      g.lineStyle(1.4, 0xf0c896, 0.55);
       g.lineBetween(x - hw + 4.5, top + 8, x - hw + 4.5, bottom - 8);
       g.lineBetween(x + hw - 4.5, top + 8, x + hw - 4.5, bottom - 8);
 
       // Corner posts.
       for (const py of [top + 4, bottom - 4]) {
         for (const px of [x - hw + 4.5, x + hw - 4.5]) {
-          g.fillStyle(0x2d2118, 1);
+          g.fillStyle(0x5b3f2c, 1);
           g.fillCircle(px, py, 5);
-          g.lineStyle(1.3, 0xe8c08f, 0.45);
+          g.lineStyle(1.3, 0xf0c896, 0.6);
           g.strokeCircle(px, py, 5);
         }
       }
 
-      // Small lane chevrons on the approaches, tinted for each side.
+      // Lane chevrons on the approaches, tinted for each side.
       for (let i = 0; i < 3; i += 1) {
         const bottomY = bottom + 10 + i * 8;
-        g.lineStyle(2, TEAM_PALETTES.player.primary, 0.35 - i * 0.08);
+        g.lineStyle(2.4, TEAM_PALETTES.player.primary, 0.5 - i * 0.11);
         g.lineBetween(x - 9, bottomY + 4, x, bottomY);
         g.lineBetween(x + 9, bottomY + 4, x, bottomY);
 
         const topY = top - 16 - i * 8;
-        g.lineStyle(2, TEAM_PALETTES.enemy.primary, 0.35 - i * 0.08);
+        g.lineStyle(2.4, TEAM_PALETTES.enemy.primary, 0.5 - i * 0.11);
         g.lineBetween(x - 9, topY - 4, x, topY);
         g.lineBetween(x + 9, topY - 4, x, topY);
       }
-    }
-
-    // Arena frame.
-    g.lineStyle(3, 0x3d5a5f, 0.95);
-    g.strokeRoundedRect(6, 6, W - 12, H - 12, 28);
-    g.lineStyle(1, 0xa7d2d6, 0.14);
-    g.strokeRoundedRect(11, 11, W - 22, H - 22, 23);
-  }
-
-  private drawRiverWardStones(g: Phaser.GameObjects.Graphics): void {
-    const W = ARENA.width;
-    const H = ARENA.height;
-    const clusters: Array<{ x: number; y: number; team: Team; flip: number }> = [
-      { x: 36, y: ARENA.riverTop - 44, team: 'enemy', flip: 1 },
-      { x: W - 36, y: ARENA.riverTop - 44, team: 'enemy', flip: -1 },
-      { x: 36, y: ARENA.riverBottom + 46, team: 'player', flip: 1 },
-      { x: W - 36, y: ARENA.riverBottom + 46, team: 'player', flip: -1 },
-      { x: 58, y: H - 40, team: 'player', flip: 1 },
-      { x: W - 58, y: H - 40, team: 'player', flip: -1 },
-    ];
-    for (const c of clusters) {
-      const p = TEAM_PALETTES[c.team];
-      const f = c.flip;
-      g.fillStyle(0x050b0d, 0.35);
-      g.fillEllipse(c.x + 4, c.y + 14, 64, 22);
-      fillPoly(
-        g,
-        [
-          [c.x - 24, c.y + 12],
-          [c.x - 16, c.y - 2],
-          [c.x - 4, c.y - 10],
-          [c.x + 8, c.y - 2],
-          [c.x + 24, c.y + 12],
-        ],
-        0x1b2c30,
-      );
-      strokePoly(
-        g,
-        [
-          [c.x - 24, c.y + 12],
-          [c.x - 16, c.y - 2],
-          [c.x - 4, c.y - 10],
-          [c.x + 8, c.y - 2],
-          [c.x + 24, c.y + 12],
-        ],
-        0x395459,
-        0.8,
-        1.4,
-      );
-      // Tiny crystal shard.
-      g.fillStyle(p.primary, 0.14);
-      g.fillCircle(c.x + 9 * f, c.y - 10, 20);
-      fillPoly(
-        g,
-        [
-          [c.x + 9 * f, c.y - 30],
-          [c.x + 16 * f, c.y - 12],
-          [c.x + 9 * f, c.y + 3],
-          [c.x + 2 * f, c.y - 12],
-        ],
-        p.light,
-        0.9,
-      );
-      fillPoly(
-        g,
-        [
-          [c.x + 9 * f, c.y - 30],
-          [c.x + 2 * f, c.y - 12],
-          [c.x + 9 * f, c.y - 12],
-        ],
-        p.primary,
-        0.8,
-      );
-      fillPoly(
-        g,
-        [
-          [c.x - 12 * f, c.y - 16],
-          [c.x - 6 * f, c.y - 4],
-          [c.x - 12 * f, c.y + 8],
-          [c.x - 18 * f, c.y - 4],
-        ],
-        p.primary,
-        0.65,
-      );
     }
   }
 
@@ -557,36 +450,37 @@ export class ArenaScene extends Phaser.Scene {
     const top = ARENA.riverTop;
     const bottom = ARENA.riverBottom;
     const h = bottom - top;
+    const W = ARENA.width;
 
-    g.fillStyle(0x041c26, 1);
-    g.fillRect(8, top, ARENA.width - 16, h);
-    g.fillStyle(0x0c3b49, 0.72);
-    g.fillRect(8, top + 2, ARENA.width - 16, 9);
-    g.fillStyle(0x0a3442, 0.66);
-    g.fillRect(8, top + 15, ARENA.width - 16, 15);
-    g.fillStyle(0x03161e, 0.55);
-    g.fillRect(8, top + 38, ARENA.width - 16, 12);
+    g.fillStyle(0x1b6a9c, 1);
+    g.fillRect(0, top, W, h);
+    g.fillStyle(0x2a80b8, 0.75);
+    g.fillRect(0, top + 2, W, 11);
+    g.fillStyle(0x155a87, 0.62);
+    g.fillRect(0, top + 18, W, 14);
+    g.fillStyle(0x0f4a73, 0.55);
+    g.fillRect(0, top + 40, W, 12);
 
     // Drifting wave strokes.
     for (let i = 0; i < 18; i += 1) {
       const lane = i % 4;
       const baseY = top + 8 + lane * 11;
       const speed = 16 + lane * 7;
-      const x = ((i * 127 + this.clock * speed) % (ARENA.width + 120)) - 70;
+      const x = ((i * 127 + this.clock * speed) % (W + 120)) - 70;
       const length = 22 + (i % 3) * 16;
       const y = baseY + Math.sin(this.clock * 1.7 + i * 1.9) * 2;
-      g.lineStyle(1.4, 0x7dd3fc, 0.13 + (i % 3) * 0.035);
+      g.lineStyle(1.6, 0xcdeeff, 0.3 + (i % 3) * 0.06);
       g.lineBetween(x, y, x + length, y);
-      g.fillStyle(0xa5f3fc, 0.16);
+      g.fillStyle(0xe6f7ff, 0.32);
       g.fillCircle(x + length + 3, y, 1.3);
     }
 
     // Ripple arcs on the open water in the middle, between the two bridges.
     for (let i = 0; i < 4; i += 1) {
-      const rx = ARENA.width / 2 - 60 + i * 40 + Math.sin(this.clock * 0.6 + i) * 6;
+      const rx = W / 2 - 60 + i * 40 + Math.sin(this.clock * 0.6 + i) * 6;
       const ry = top + 22 + (i % 2) * 18;
       const radius = 8 + ((this.clock * 8 + i * 14) % 17);
-      g.lineStyle(1, 0x7dd3fc, 0.12 - ((this.clock + i) % 2) * 0.02);
+      g.lineStyle(1.2, 0xcdeeff, 0.22 - ((this.clock + i) % 2) * 0.04);
       g.beginPath();
       g.arc(rx, ry, radius, 0.15, 1.25, false);
       g.strokePath();
@@ -601,6 +495,20 @@ export class ArenaScene extends Phaser.Scene {
     const g = this.fieldG;
     g.clear();
     const time = this.clock;
+
+    // Open deployment sides stay marked after an enemy side tower is destroyed.
+    const openings = this.engine.deploymentOpenings('player');
+    const zoneH = ARENA.riverTop - ARENA.deployRiverPadding;
+    const halfW = ARENA.width / 2;
+    const zonePulse = 0.5 + 0.5 * Math.sin(time * 3.2);
+    for (const side of ['left', 'right'] as const) {
+      if (!openings[side]) continue;
+      const x0 = side === 'left' ? 0 : halfW;
+      g.fillStyle(TEAM_PALETTES.player.primary, 0.08 + zonePulse * 0.03);
+      g.fillRect(x0, 0, halfW, zoneH);
+      g.lineStyle(3, TEAM_PALETTES.player.primary, 0.7);
+      g.strokeRect(x0 + 1.5, 1.5, halfW - 3, zoneH - 3);
+    }
 
     // Active Mending Spring zones.
     for (const zone of this.engine.healZones) {
@@ -695,32 +603,38 @@ export class ArenaScene extends Phaser.Scene {
     const W = ARENA.width;
     const H = ARENA.height;
     const b = ARENA.bounds;
+    const openings = this.engine.deploymentOpenings('player');
 
-    // Stronger tile grid while a card is selected, with the legal tiles lit.
+    // Legal tiles glow in blue; locked enemy tiles get a soft dark cover.
     for (let row = 0; row < ARENA.rows; row += 1) {
       for (let col = 0; col < ARENA.cols; col += 1) {
         const cx = (col + 0.5) * tile;
         const cy = (row + 0.5) * tile;
         const inBounds = cx >= b.left && cx <= b.right && cy >= b.top && cy <= b.bottom;
-        if (!inBounds || !canPlaceCardAt(card, 'player', cx, cy)) continue;
-        g.fillStyle(TEAM_PALETTES.player.primary, 0.05 + pulse * 0.02);
-        g.fillRect(col * tile, row * tile, tile, tile);
+        if (!inBounds) continue;
+        if (canPlaceCardAt(card, 'player', cx, cy, openings)) {
+          g.fillStyle(TEAM_PALETTES.player.primary, 0.08 + pulse * 0.03);
+          g.fillRect(col * tile, row * tile, tile, tile);
+        } else if (cy <= ARENA.riverTop - ARENA.deployRiverPadding) {
+          g.fillStyle(0x0b2a45, 0.22);
+          g.fillRect(col * tile, row * tile, tile, tile);
+        }
       }
     }
     for (let col = 0; col <= ARENA.cols; col += 1) {
       const x = col * tile;
-      g.lineStyle(1, TEAM_PALETTES.player.line, 0.1 + pulse * 0.03);
-      g.lineBetween(x, 10, x, H - 10);
+      g.lineStyle(1.2, GRID_LINE, 0.22 + pulse * 0.08);
+      g.lineBetween(x, 0, x, H);
     }
     for (let row = 0; row <= ARENA.rows; row += 1) {
       const y = row * tile;
-      g.lineStyle(1, TEAM_PALETTES.player.line, 0.1 + pulse * 0.03);
-      g.lineBetween(10, y, W - 10, y);
+      g.lineStyle(1.2, GRID_LINE, 0.22 + pulse * 0.08);
+      g.lineBetween(0, y, W, y);
     }
 
     // Shade the river band so the placement limit is clear.
-    g.fillStyle(0x030b0e, 0.3);
-    g.fillRect(8, ARENA.riverTop, W - 16, ARENA.riverBottom - ARENA.riverTop);
+    g.fillStyle(0x0b2a45, 0.22);
+    g.fillRect(0, ARENA.riverTop, W, ARENA.riverBottom - ARENA.riverTop);
 
     if (!this.hover.inside) return;
 
@@ -730,20 +644,20 @@ export class ArenaScene extends Phaser.Scene {
     const row = Math.floor(snapped.y / tile);
     const hx = snapped.x;
     const hy = snapped.y;
-    const valid = canPlaceCardAt(card, 'player', hx, hy);
+    const valid = canPlaceCardAt(card, 'player', hx, hy, openings);
     const cardColor = colorNumber(card.color);
 
     // Highlight the target tile.
-    g.fillStyle(valid ? cardColor : 0xf87171, 0.18);
+    g.fillStyle(valid ? cardColor : 0xdc2626, 0.28);
     g.fillRect(col * tile, row * tile, tile, tile);
-    g.lineStyle(2, valid ? cardColor : 0xf87171, 0.95);
+    g.lineStyle(2.4, valid ? 0x0b2a45 : 0xdc2626, 0.95);
     g.strokeRect(col * tile + 1, row * tile + 1, tile - 2, tile - 2);
-    g.lineStyle(1.2, valid ? 0xffffff : 0xfecaca, 0.45);
+    g.lineStyle(1.2, valid ? 0xffffff : 0xfecaca, 0.6);
     g.strokeRect(col * tile + 4, row * tile + 4, tile - 8, tile - 8);
 
     if (spell) {
       if (!valid) {
-        g.lineStyle(2.5, 0xf87171, 0.9);
+        g.lineStyle(2.5, 0xdc2626, 0.9);
         g.strokeCircle(hx, hy, 14);
         g.lineBetween(hx - 7, hy - 7, hx + 7, hy + 7);
         g.lineBetween(hx + 7, hy - 7, hx - 7, hy + 7);
@@ -754,41 +668,41 @@ export class ArenaScene extends Phaser.Scene {
       g.fillCircle(hx, hy, radius);
       g.lineStyle(2.5, cardColor, 0.95);
       g.strokeCircle(hx, hy, radius);
-      g.lineStyle(1.4, 0xffffff, 0.32);
+      g.lineStyle(1.4, 0x0b2a45, 0.45);
       g.strokeCircle(hx, hy, radius - 6);
 
       // Rotating dashed inner ring.
       for (let i = 0; i < 10; i += 1) {
         const start = time * 0.7 + (i / 10) * TAU;
-        g.lineStyle(2, 0xffffff, 0.5);
+        g.lineStyle(2, 0x0b2a45, 0.55);
         g.beginPath();
         g.arc(hx, hy, Math.min(radius * 0.45, 30), start, start + 0.35, false);
         g.strokePath();
       }
-      g.lineStyle(2, 0xffffff, 0.8);
+      g.lineStyle(2, 0x0b2a45, 0.85);
       g.lineBetween(hx - 10, hy, hx + 10, hy);
       g.lineBetween(hx, hy - 10, hx, hy + 10);
-      g.fillStyle(0xffffff, 0.92);
+      g.fillStyle(0x0b2a45, 0.92);
       g.fillCircle(hx, hy, 2.5);
       return;
     }
 
     const radius = card.building?.radius ?? card.unit?.radius ?? tile * 0.75;
     if (!valid) {
-      g.lineStyle(2.5, 0xf87171, 0.9);
+      g.lineStyle(2.5, 0xdc2626, 0.9);
       g.strokeCircle(hx, hy, radius + 6);
       return;
     }
 
-    g.fillStyle(0x061013, 0.4);
+    g.fillStyle(0x0b2a45, 0.35);
     g.fillCircle(hx, hy, radius + 7);
-    g.fillStyle(cardColor, 0.36);
+    g.fillStyle(cardColor, 0.4);
     g.fillCircle(hx, hy, radius + 1);
-    g.lineStyle(2.5, TEAM_PALETTES.player.primary, 0.95);
+    g.lineStyle(2.5, 0x2563eb, 0.95);
     g.strokeCircle(hx, hy, radius + 6);
-    g.lineStyle(1.5, 0xffffff, 0.8);
+    g.lineStyle(1.5, 0x0b2a45, 0.75);
     g.strokeCircle(hx, hy, radius + 11);
-    g.fillStyle(0xffffff, 0.92);
+    g.fillStyle(0x0b2a45, 0.9);
     g.fillTriangle(hx - 6, hy - radius - 21, hx + 6, hy - radius - 21, hx, hy - radius - 13);
   }
 
@@ -811,74 +725,85 @@ export class ArenaScene extends Phaser.Scene {
     const x = tower.x;
     const y = tower.y;
     const r = tower.radius;
-    const pulse = 0.5 + 0.5 * Math.sin(this.clock * 2.2 + x * 0.02 + y * 0.013);
-
-    // Ground aura.
-    g.fillStyle(p.primary, 0.055 + pulse * 0.022);
-    g.fillCircle(x, y + 6, r + 34);
-    g.lineStyle(1.5, p.primary, 0.16 + pulse * 0.06);
-    g.strokeCircle(x, y + 6, r + 28);
+    const flash = tower.hitFlash > 0 ? clamp(tower.hitFlash / 0.16, 0, 1) : 0;
 
     // Shadow.
-    g.fillStyle(0x020607, 0.5);
-    g.fillEllipse(x, y + r * 0.82, r * 2.8, r * 0.95);
+    g.fillStyle(0x0b2a45, 0.28);
+    g.fillEllipse(x, y + r * 0.62, r * 2.5, r * 0.9);
 
-    // Plinth.
-    const ph = r * 1.14;
+    if (!isMain) {
+      // Side towers: a short, square keep seen from above.
+      const s = r * 0.94;
+      g.fillStyle(p.deep, 1);
+      g.fillRoundedRect(x - s - 4, y - s - 4, (s + 4) * 2, (s + 4) * 2, 10);
+      g.fillStyle(p.base, 1);
+      g.fillRoundedRect(x - s, y - s, s * 2, s * 2, 8);
+      g.fillStyle(p.baseTop, 1);
+      g.fillRoundedRect(x - s + 6, y - s + 6, (s - 6) * 2, (s - 6) * 2, 6);
+      g.fillStyle(p.primary, 0.55);
+      g.fillRoundedRect(x - s + 15, y - s + 15, (s - 15) * 2, (s - 15) * 2, 5);
+      g.fillStyle(p.light, 0.55);
+      g.fillRoundedRect(x - s + 22, y - s + 22, (s - 22) * 2, (s - 22) * 2, 4);
+      // Corner battlements.
+      const cw = s * 0.34;
+      for (const cx of [x - s, x + s - cw]) {
+        for (const cy of [y - s, y + s - cw]) {
+          g.fillStyle(p.base, 1);
+          g.fillRoundedRect(cx, cy, cw, cw, 4);
+          g.lineStyle(1.4, p.deep, 0.9);
+          g.strokeRoundedRect(cx, cy, cw, cw, 4);
+        }
+      }
+      // Team gem in the middle.
+      const gm = s * 0.26;
+      fillPoly(g, [[x, y - gm], [x + gm, y], [x, y + gm], [x - gm, y]], p.primary);
+      fillPoly(g, [[x, y - gm], [x - gm, y], [x, y]], p.light, 0.85);
+      strokePoly(g, [[x, y - gm], [x + gm, y], [x, y + gm], [x - gm, y]], 0xffffff, 0.75, 1.6);
+      if (flash > 0) {
+        g.fillStyle(0xffffff, flash * 0.4);
+        g.fillRoundedRect(x - s, y - s, s * 2, s * 2, 8);
+      }
+      return;
+    }
+
+    // Main tower: a taller keep with side spires (flat colors, no glow effects).
+    const ph = r * 1.05;
     const plinth: Array<[number, number]> = [
-      [x - ph, y + r * 0.42],
-      [x - r * 0.78, y + r * 0.82],
-      [x + r * 0.78, y + r * 0.82],
-      [x + ph, y + r * 0.42],
-      [x + r * 0.78, y + r * 0.12],
-      [x - r * 0.78, y + r * 0.12],
+      [x - ph, y + r * 0.46],
+      [x - r * 0.8, y + r * 0.86],
+      [x + r * 0.8, y + r * 0.86],
+      [x + ph, y + r * 0.46],
+      [x + r * 0.8, y + r * 0.16],
+      [x - r * 0.8, y + r * 0.16],
     ];
     fillPoly(g, plinth, p.base);
     strokePoly(g, plinth, p.deep, 1, 2);
-    g.lineStyle(1.4, p.line, 0.22);
-    g.lineBetween(x - ph + 6, y + r * 0.42, x - r * 0.78 + 4, y + r * 0.73);
-    g.lineBetween(x + ph - 6, y + r * 0.42, x + r * 0.78 - 4, y + r * 0.73);
 
-    // Side spires on the main tower.
-    if (isMain) {
-      for (const side of [-1, 1]) {
-        const tx = x + side * r * 0.86;
-        const ty = y - r * 0.02;
-        g.fillStyle(p.base, 1);
-        g.fillRoundedRect(tx - r * 0.2, ty - r * 0.25, r * 0.4, r * 0.64, 4);
-        g.lineStyle(1.5, p.deep, 1);
-        g.strokeRoundedRect(tx - r * 0.2, ty - r * 0.25, r * 0.4, r * 0.64, 4);
-        fillPoly(
-          g,
-          [
-            [tx - r * 0.25, ty - r * 0.25],
-            [tx + r * 0.25, ty - r * 0.25],
-            [tx, ty - r * 0.64],
-          ],
-          p.baseTop,
-        );
-        strokePoly(
-          g,
-          [
-            [tx - r * 0.25, ty - r * 0.25],
-            [tx + r * 0.25, ty - r * 0.25],
-            [tx, ty - r * 0.64],
-          ],
-          p.deep,
-          1,
-          1.4,
-        );
-        g.fillStyle(p.light, 0.82 + pulse * 0.18);
-        g.fillCircle(tx, ty - r * 0.39, r * 0.085);
-      }
+    for (const side of [-1, 1]) {
+      const tx = x + side * r * 0.86;
+      const ty = y - r * 0.02;
+      g.fillStyle(p.base, 1);
+      g.fillRoundedRect(tx - r * 0.2, ty - r * 0.2, r * 0.4, r * 0.6, 4);
+      g.lineStyle(1.5, p.deep, 1);
+      g.strokeRoundedRect(tx - r * 0.2, ty - r * 0.2, r * 0.4, r * 0.6, 4);
+      fillPoly(
+        g,
+        [[tx - r * 0.25, ty - r * 0.2], [tx + r * 0.25, ty - r * 0.2], [tx, ty - r * 0.58]],
+        p.baseTop,
+      );
+      strokePoly(
+        g,
+        [[tx - r * 0.25, ty - r * 0.2], [tx + r * 0.25, ty - r * 0.2], [tx, ty - r * 0.58]],
+        p.deep,
+        1,
+        1.4,
+      );
     }
 
-    // Body.
-    const bodyTopW = isMain ? r * 0.52 : r * 0.5;
-    const bodyBottomW = isMain ? r * 0.68 : r * 0.64;
-    const bodyTop = isMain ? y - r * 0.86 : y - r * 0.74;
-    const bodyBottom = y + r * 0.28;
-
+    const bodyTopW = r * 0.52;
+    const bodyBottomW = r * 0.68;
+    const bodyTop = y - r * 0.86;
+    const bodyBottom = y + r * 0.3;
     fillPoly(
       g,
       [
@@ -894,14 +819,12 @@ export class ArenaScene extends Phaser.Scene {
       [
         [x - bodyBottomW + 4, bodyBottom],
         [x - bodyTopW + 4, bodyTop],
-        [x - bodyTopW + 10, bodyTop],
-        [x - bodyBottomW + 10, bodyBottom],
+        [x - bodyTopW + 11, bodyTop],
+        [x - bodyBottomW + 11, bodyBottom],
       ],
       p.baseTop,
-      0.7,
+      0.8,
     );
-
-    // Brick seams.
     for (let k = 1; k <= 2; k += 1) {
       const t = k / 3;
       const halfW = bodyTopW + (bodyBottomW - bodyTopW) * t + 2;
@@ -910,14 +833,8 @@ export class ArenaScene extends Phaser.Scene {
       g.lineBetween(x - halfW, yy, x + halfW, yy);
     }
 
-    // Glowing rune slit.
-    g.lineStyle(2.4, p.primary, 0.45 + pulse * 0.35);
-    g.lineBetween(x, bodyTop + r * 0.24, x, bodyBottom - r * 0.16);
-    g.fillStyle(p.light, 0.82);
-    g.fillCircle(x, bodyTop + (bodyBottom - bodyTop) * 0.48, r * 0.085);
-
     // Battlements.
-    const count = isMain ? 4 : 3;
+    const count = 4;
     const crenW = r * 0.26;
     const crenH = r * 0.28;
     const crenGap = r * 0.14;
@@ -933,17 +850,10 @@ export class ArenaScene extends Phaser.Scene {
       g.fillRect(cx + 2, crenY + 2, crenW - 4, 3);
     }
 
-    // Crystal.
-    const cy = isMain ? y - r * 1.08 : y - r * 1.1;
-    const ch = isMain ? r * 0.46 : r * 0.42;
-    const cw = isMain ? r * 0.3 : r * 0.25;
-    const glowBoost = tower.attackFlash > 0 ? 0.25 + (tower.attackFlash / 0.2) * 0.75 : 0;
-
-    g.fillStyle(p.primary, 0.085 + pulse * 0.045 + glowBoost * 0.2);
-    g.fillCircle(x, cy, cw * 3.4 + glowBoost * 8);
-    g.fillStyle(p.primary, 0.15 + pulse * 0.06 + glowBoost * 0.28);
-    g.fillCircle(x, cy, cw * 2.1 + glowBoost * 4);
-
+    // Crystal on top (flat colors only, no glow).
+    const cy = y - r * 1.08;
+    const ch = r * 0.44;
+    const cw = r * 0.3;
     const crystal: Array<[number, number]> = [
       [x, cy - ch],
       [x + cw, cy],
@@ -951,37 +861,12 @@ export class ArenaScene extends Phaser.Scene {
       [x - cw, cy],
     ];
     fillPoly(g, crystal, p.light);
-    fillPoly(
-      g,
-      [
-        [x, cy - ch],
-        [x - cw, cy],
-        [x, cy],
-        [x + cw * 0.2, cy - ch * 0.4],
-      ],
-      0xffffff,
-      0.34,
-    );
-    fillPoly(
-      g,
-      [
-        [x - cw, cy],
-        [x, cy + ch],
-        [x, cy],
-        [x + cw * 0.1, cy + ch * 0.35],
-      ],
-      p.primary,
-      0.68,
-    );
-    strokePoly(g, crystal, 0xffffff, 0.72, 1.4);
-
-    if (tower.attackFlash > 0) {
-      g.fillStyle(0xffffff, clamp(tower.attackFlash / 0.2, 0, 1) * 0.78);
-      g.fillCircle(x, cy, cw * 0.9);
-    }
-    if (tower.hitFlash > 0) {
-      g.fillStyle(0xffffff, clamp(tower.hitFlash / 0.16, 0, 1) * 0.24);
-      g.fillCircle(x, y - 4, r * 1.08);
+    fillPoly(g, [[x, cy - ch], [x - cw, cy], [x, cy], [x + cw * 0.2, cy - ch * 0.4]], 0xffffff, 0.34);
+    fillPoly(g, [[x - cw, cy], [x, cy + ch], [x, cy], [x + cw * 0.1, cy + ch * 0.35]], p.primary, 0.75);
+    strokePoly(g, crystal, p.deep, 0.85, 1.6);
+    if (flash > 0) {
+      g.fillStyle(0xffffff, flash * 0.35);
+      g.fillEllipse(x, y - r * 0.2, r * 1.6, r * 1.5);
     }
   }
 
@@ -1055,49 +940,20 @@ export class ArenaScene extends Phaser.Scene {
 
   private createTowerTexts(): void {
     for (const tower of this.engine.towers) {
-      const p = TEAM_PALETTES[tower.team];
+      const layout = towerBarLayout(tower);
       const isMain = tower.slot === 'main';
-      const barW = tower.radius * (isMain ? 2.9 : 2.7);
-      const barY = tower.y - (isMain ? tower.radius * 1.95 : tower.radius * 2.05);
-      const labelY = Math.max(8, barY - 14);
-
-      const label = this.add
-        .text(tower.x - barW / 2, labelY, isMain ? 'MAIN' : 'SIDE TOWER', {
-          fontFamily: 'Manrope Variable, sans-serif',
-          fontSize: '10px',
-          fontStyle: 'bold',
-          color: p.lightCss,
-        })
-        .setOrigin(0, 0.5)
-        .setDepth(16)
-        .setLetterSpacing(0.4);
-      label.setShadow(0, 1, '#020607', 2, false, true);
-
-      const status = this.add
-        .text(tower.x + barW / 2, labelY, '', {
-          fontFamily: 'Manrope Variable, sans-serif',
-          fontSize: '10px',
-          fontStyle: 'bold',
-          color: '#FDE68A',
-        })
-        .setOrigin(1, 0.5)
-        .setDepth(16)
-        .setLetterSpacing(0.4);
-      status.setShadow(0, 1, '#020607', 2, false, true);
-
       const hp = this.add
-        .text(tower.x, barY + 7, String(tower.maxHealth), {
-          fontFamily: 'Manrope Variable, sans-serif',
-          fontSize: '12px',
-          fontStyle: 'bold',
-          color: '#F8FAFC',
-          stroke: '#061013',
-          strokeThickness: 2.5,
+        .text(tower.x, layout.barY + layout.barH, String(tower.maxHealth), {
+          fontFamily: "'Bricolage Grotesque Variable', 'Bricolage Grotesque', sans-serif",
+          fontSize: isMain ? '24px' : '21px',
+          fontStyle: '800',
+          color: '#FFFFFF',
+          stroke: '#0b2a45',
+          strokeThickness: 5,
         })
         .setOrigin(0.5, 0.5)
         .setDepth(17);
-
-      this.towerTexts.set(tower.id, { label, status, hp });
+      this.towerTexts.set(tower.id, { hp });
     }
   }
 
@@ -1106,91 +962,52 @@ export class ArenaScene extends Phaser.Scene {
       const ui = this.towerTexts.get(tower.id);
       if (!ui) continue;
       const alive = tower.health > 0;
-      ui.label.setVisible(alive);
-      ui.hp.setVisible(alive);
-      if (!alive) {
-        ui.status.setVisible(false);
-        continue;
-      }
+      // The main tower shows its health only after one side tower is destroyed.
+      const visible = alive && (tower.slot !== 'main' || this.engine.isMainExposed(tower.team));
+      ui.hp.setVisible(visible);
+      if (!visible) continue;
       const hpText = String(Math.max(0, Math.ceil(tower.health)));
       if (ui.hp.text !== hpText) ui.hp.setText(hpText);
-
-      if (tower.slot === 'main') {
-        const exposed = this.engine.isMainExposed(tower.team);
-        const statusText = exposed ? 'EXPOSED' : 'SHIELDED';
-        if (ui.status.text !== statusText) ui.status.setText(statusText);
-        ui.status.setColor(exposed ? '#FCA5A5' : '#FDE68A');
-        ui.status.setVisible(true);
-      } else {
-        ui.status.setVisible(false);
-      }
+      const layout = towerBarLayout(tower);
+      ui.hp.setPosition(tower.x, layout.barY + layout.barH);
     }
   }
 
   private drawWards(): void {
     const g = this.wardG;
     g.clear();
-    const time = this.clock;
 
     for (const tower of this.engine.towers) {
       if (tower.health <= 0) continue;
-      const p = TEAM_PALETTES[tower.team];
       const isMain = tower.slot === 'main';
-      const barW = tower.radius * (isMain ? 2.9 : 2.7);
-      const barY = tower.y - (isMain ? tower.radius * 1.95 : tower.radius * 2.05);
-      const barX = tower.x - barW / 2;
-      const barH = 13;
+      // The main tower health bar stays hidden while the shield is up.
+      if (isMain && !this.engine.isMainExposed(tower.team)) continue;
+      const p = TEAM_PALETTES[tower.team];
+      const { barW, barH, barX, barY } = towerBarLayout(tower);
       const ratio = clamp(tower.health / tower.maxHealth, 0, 1);
 
-      // Main tower shield dome while both side towers stand.
-      if (isMain && !this.engine.isMainExposed(tower.team)) {
-        const sx = tower.x;
-        const sy = tower.y - 4;
-        const sr = tower.radius + 24;
-        const pulse = 0.5 + 0.5 * Math.sin(time * 2.6);
-        const flash = tower.hitFlash > 0 ? clamp(tower.hitFlash / 0.16, 0, 1) : 0;
-        g.fillStyle(GOLD, 0.035 + flash * 0.08);
-        g.fillCircle(sx, sy, sr);
-        g.lineStyle(1.4, GOLD, 0.2 + pulse * 0.08);
-        g.strokeCircle(sx, sy, sr);
-        for (let i = 0; i < 14; i += 1) {
-          const start = time * 0.32 + (i / 14) * TAU;
-          g.lineStyle(2.2, GOLD, 0.5 + pulse * 0.12 + flash * 0.3);
-          g.beginPath();
-          g.arc(sx, sy, sr, start, start + (TAU / 14) * 0.62, false);
-          g.strokePath();
-        }
-        // Tiny lock glyph at the top of the dome.
-        g.lineStyle(2, GOLD, 0.8);
-        g.beginPath();
-        g.arc(tower.x, sy - sr + 12, 5, Math.PI, TAU, false);
-        g.strokePath();
-        g.fillStyle(GOLD, 0.85);
-        g.fillRoundedRect(tower.x - 7, sy - sr + 12, 14, 11, 3);
-      }
-
       // Health bar track.
-      g.fillStyle(0x050c0e, 0.82);
-      g.fillRoundedRect(barX - 2, barY - 2, barW + 4, barH + 4, 6);
-      g.fillStyle(0x0b181b, 0.95);
-      g.fillRoundedRect(barX, barY, barW, barH, 4);
+      g.fillStyle(0x0b2a45, 0.9);
+      g.fillRoundedRect(barX - 2.5, barY - 2.5, barW + 5, barH + 5, 7);
+      g.fillStyle(0x123a5c, 1);
+      g.fillRoundedRect(barX, barY, barW, barH, 5);
 
       // Health fill.
-      const fillWidth = Math.max(ratio > 0 ? 5 : 0, barW * ratio);
+      const fillWidth = Math.max(ratio > 0 ? 6 : 0, barW * ratio);
       if (fillWidth > 0) {
         g.fillStyle(p.primary, 1);
-        g.fillRoundedRect(barX, barY, fillWidth, barH, 4);
-        g.fillStyle(p.light, 0.3);
-        g.fillRoundedRect(barX + 2, barY + 2, Math.max(0, fillWidth - 4), 3, 2);
+        g.fillRoundedRect(barX, barY, fillWidth, barH, 5);
+        g.fillStyle(p.light, 0.4);
+        g.fillRoundedRect(barX + 2, barY + 2, Math.max(0, fillWidth - 4), 5, 3);
       }
 
       // Bar border.
-      g.lineStyle(1.2, p.primary, 0.55);
-      g.strokeRoundedRect(barX - 0.5, barY - 0.5, barW + 1, barH + 1, 4.5);
+      g.lineStyle(1.6, 0x0b2a45, 0.85);
+      g.strokeRoundedRect(barX - 1, barY - 1, barW + 2, barH + 2, 6);
 
       if (tower.hitFlash > 0) {
-        g.fillStyle(0xffffff, clamp(tower.hitFlash / 0.16, 0, 1) * 0.28);
-        g.fillRoundedRect(barX, barY, barW, barH, 4);
+        g.fillStyle(0xffffff, clamp(tower.hitFlash / 0.16, 0, 1) * 0.3);
+        g.fillRoundedRect(barX, barY, barW, barH, 5);
       }
     }
   }
@@ -1200,265 +1017,116 @@ export class ArenaScene extends Phaser.Scene {
   // ---------------------------------------------------------------------------
 
   private drawUnits(): void {
+    this.syncUnitSprites();
+
     const g = this.unitG;
     g.clear();
+    const over = this.unitOverG;
+    over.clear();
     for (const unit of this.engine.units) {
-      if (unit.health > 0) this.drawUnit(g, unit);
+      if (unit.health > 0) this.drawUnit(g, over, unit);
     }
   }
 
-  private drawUnit(g: Phaser.GameObjects.Graphics, unit: UnitEntity): void {
-    const card = getCard(unit.cardId);
+  /** Creates, moves and removes the card-character sprite for each unit and building. */
+  private syncUnitSprites(): void {
+    const alive = new Set<number>();
+    for (const unit of this.engine.units) {
+      if (unit.health <= 0) continue;
+      alive.add(unit.id);
+      const key = `char-${unit.cardId}`;
+      if (!this.textures.exists(key)) continue;
+      let sprite = this.unitSprites.get(unit.id);
+      if (!sprite) {
+        sprite = this.add.image(unit.x, unit.y, key).setDepth(9);
+        this.unitSprites.set(unit.id, sprite);
+      }
+      const r = unit.radius;
+      const height = unit.isBuilding ? r * 2.9 : r * 2.65;
+      sprite.setDisplaySize(height * 0.75, height);
+      sprite.setPosition(unit.x, unit.y - r * 0.18);
+      sprite.setFlipX(!unit.isBuilding && unit.facingX < -0.15);
+      if (unit.hitFlash > 0) sprite.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
+      else sprite.clearTint();
+    }
+    for (const [id, sprite] of this.unitSprites) {
+      if (!alive.has(id)) {
+        sprite.destroy();
+        this.unitSprites.delete(id);
+      }
+    }
+  }
+
+  private drawUnit(
+    g: Phaser.GameObjects.Graphics,
+    over: Phaser.GameObjects.Graphics,
+    unit: UnitEntity,
+  ): void {
     const p = TEAM_PALETTES[unit.team];
-    const bodyColor = colorNumber(card.color);
+    const bodyColor = colorNumber(getCard(unit.cardId).color);
     const x = unit.x;
     const y = unit.y;
     const r = unit.radius;
     const fx = unit.facingX || 0;
     const fy = unit.facingY || (unit.team === 'player' ? -1 : 1);
 
-    // Shadow.
-    g.fillStyle(0x020506, 0.42);
-    g.fillEllipse(x, y + r * 0.84, r * 2.15, r * 0.78);
+    // Ground shadow and team disc behind the card character.
+    g.fillStyle(0x0b2a45, 0.3);
+    g.fillEllipse(x, y + r * 0.82, r * 2.05, r * 0.72);
+    g.fillStyle(p.primary, 0.22);
+    g.fillCircle(x, y, r + 1);
 
     // Soft pulsing taunt aura for Decoy Totem.
     if (unit.kind === 'totem') {
       const pulse = (this.clock * 0.75 + unit.id * 0.31) % 1;
-      g.lineStyle(2, bodyColor, (1 - pulse) * 0.34);
+      g.lineStyle(2, bodyColor, (1 - pulse) * 0.5);
       g.strokeCircle(x, y, r + 10 + pulse * 20);
-      g.lineStyle(1.2, bodyColor, (1 - pulse) * 0.16);
-      g.strokeCircle(x, y, r + 22 + pulse * 20);
     }
 
-    // Team-colored silhouette behind the card-colored body.
-    this.drawUnitSilhouette(g, unit, x, y, r + 3.2, p.primary);
-    this.drawUnitSilhouette(g, unit, x, y, r, bodyColor);
-
-    if (unit.kind !== 'totem') {
-      // Body shading.
-      g.fillStyle(0xffffff, 0.16);
-      g.fillCircle(x - r * 0.3, y - r * 0.34, r * 0.26);
-      g.fillStyle(0x000000, 0.1);
-      g.fillEllipse(x, y + r * 0.42, r * 1.25, r * 0.55);
-    }
-
-    this.drawUnitFace(g, unit, x, y, r, fx, fy);
-
-    // Attack flash and hit flash.
+    // Visible hit box: a team-colored ring around the unit's footprint.
+    over.lineStyle(4.5, 0x0b2a45, 0.85);
+    over.strokeCircle(x, y, r + 1.5);
+    over.lineStyle(2.4, unit.team === 'player' ? 0x2563eb : 0xdc2626, 1);
+    over.strokeCircle(x, y, r + 0.5);
     if (unit.attackFlash > 0 && !unit.isBuilding) {
       const alpha = clamp(unit.attackFlash / 0.18, 0, 1);
       if (unit.range >= ARENA.rangedAttackMin) {
-        g.fillStyle(0xffffff, alpha * 0.65);
-        g.fillCircle(x + fx * r * 0.9, y + fy * r * 0.9, 3.4);
+        over.fillStyle(0xffffff, alpha * 0.8);
+        over.fillCircle(x + fx * r * 0.9, y + fy * r * 0.9, 3.4);
       } else {
         const angle = Math.atan2(fy, fx);
-        g.lineStyle(3.4, CREAM, alpha * 0.9);
-        g.beginPath();
-        g.arc(x, y, r + 9, angle - 0.62, angle + 0.62, false);
-        g.strokePath();
-        g.lineStyle(2, p.light, alpha * 0.75);
-        g.beginPath();
-        g.arc(x, y, r + 14, angle - 0.42, angle + 0.42, false);
-        g.strokePath();
+        over.lineStyle(3.4, CREAM, alpha * 0.95);
+        over.beginPath();
+        over.arc(x, y, r + 9, angle - 0.62, angle + 0.62, false);
+        over.strokePath();
+        over.lineStyle(2, p.light, alpha * 0.85);
+        over.beginPath();
+        over.arc(x, y, r + 14, angle - 0.42, angle + 0.42, false);
+        over.strokePath();
       }
     }
-    if (unit.hitFlash > 0) {
-      g.fillStyle(0xffffff, clamp(unit.hitFlash / 0.14, 0, 1) * 0.42);
-      g.fillCircle(x, y, r * 0.92);
-    }
 
-    // Health bar.
-    const barW = unit.kind === 'totem' ? 42 : Math.max(32, r * 2.2);
-    const barH = 5;
+    // Health bar, above the card character.
+    const barW = unit.kind === 'totem' ? 44 : Math.max(34, r * 2.3);
+    const barH = 6;
     const barX = x - barW / 2;
-    const barY = y - (unit.kind === 'totem' ? r * 1.55 : r * 1.28) - 9;
+    const barY = y - r * (unit.isBuilding ? 1.85 : 1.75) - 8;
     const ratio = clamp(unit.health / unit.maxHealth, 0, 1);
-    g.fillStyle(0x040c0e, 0.88);
-    g.fillRoundedRect(barX - 1.5, barY - 1.5, barW + 3, barH + 3, 3);
-    g.fillStyle(p.primary, 1);
+    over.fillStyle(0x0b2a45, 0.9);
+    over.fillRoundedRect(barX - 1.5, barY - 1.5, barW + 3, barH + 3, 3.5);
+    over.fillStyle(p.primary, 1);
     if (ratio > 0) {
-      g.fillRoundedRect(barX, barY, Math.max(3, barW * ratio), barH, 2);
+      over.fillRoundedRect(barX, barY, Math.max(3, barW * ratio), barH, 3);
     }
 
     // Small green plus when a unit is being healed.
     if (this.isUnitBeingHealed(unit)) {
       const px = x + barW / 2 + 7;
       const py = barY + 2;
-      g.lineStyle(2, 0x86efac, 0.95);
-      g.lineBetween(px - 3.5, py, px + 3.5, py);
-      g.lineBetween(px, py - 3.5, px, py + 3.5);
+      over.lineStyle(2.4, 0x16a34a, 0.95);
+      over.lineBetween(px - 3.5, py, px + 3.5, py);
+      over.lineBetween(px, py - 3.5, px, py + 3.5);
     }
-  }
-
-  private drawUnitSilhouette(
-    g: Phaser.GameObjects.Graphics,
-    unit: UnitEntity,
-    x: number,
-    y: number,
-    r: number,
-    color: number,
-  ): void {
-    g.fillStyle(color, 1);
-    switch (unit.kind) {
-      case 'hatchling': {
-        g.fillCircle(x, y, r);
-        g.fillTriangle(
-          x - r * 0.84,
-          y - r * 0.5,
-          x - r * 0.36,
-          y - r * 0.9,
-          x - r * 0.25,
-          y - r * 0.3,
-        );
-        g.fillTriangle(
-          x + r * 0.84,
-          y - r * 0.5,
-          x + r * 0.36,
-          y - r * 0.9,
-          x + r * 0.25,
-          y - r * 0.3,
-        );
-        break;
-      }
-      case 'calf': {
-        g.fillRoundedRect(x - r * 0.82, y - r * 0.74, r * 1.64, r * 1.52, r * 0.5);
-        g.fillTriangle(
-          x - r * 0.72,
-          y - r * 0.64,
-          x - r * 0.96,
-          y - r * 1.0,
-          x - r * 0.3,
-          y - r * 0.72,
-        );
-        g.fillTriangle(
-          x + r * 0.72,
-          y - r * 0.64,
-          x + r * 0.96,
-          y - r * 1.0,
-          x + r * 0.3,
-          y - r * 0.72,
-        );
-        break;
-      }
-      case 'sniper': {
-        fillPoly(
-          g,
-          [
-            [x, y - r * 1.07],
-            [x + r * 0.92, y],
-            [x, y + r * 0.95],
-            [x - r * 0.92, y],
-          ],
-          color,
-        );
-        g.fillTriangle(x - r * 0.22, y - r * 0.86, x + r * 0.22, y - r * 0.86, x, y - r * 1.32);
-        break;
-      }
-      case 'brute': {
-        fillPoly(
-          g,
-          [
-            [x - r, y],
-            [x - r * 0.54, y - r * 0.84],
-            [x + r * 0.54, y - r * 0.84],
-            [x + r, y],
-            [x + r * 0.54, y + r * 0.84],
-            [x - r * 0.54, y + r * 0.84],
-          ],
-          color,
-        );
-        break;
-      }
-      case 'totem': {
-        g.fillRoundedRect(x - r * 0.9, y + r * 0.34, r * 1.8, r * 0.58, r * 0.2);
-        fillPoly(
-          g,
-          [
-            [x - r * 0.56, y + r * 0.4],
-            [x - r * 0.34, y - r * 0.78],
-            [x + r * 0.34, y - r * 0.78],
-            [x + r * 0.56, y + r * 0.4],
-          ],
-          color,
-        );
-        fillPoly(
-          g,
-          [
-            [x, y - r * 1.24],
-            [x + r * 0.43, y - r * 0.72],
-            [x, y - r * 0.2],
-            [x - r * 0.43, y - r * 0.72],
-          ],
-          color,
-        );
-        break;
-      }
-    }
-  }
-
-  private drawUnitFace(
-    g: Phaser.GameObjects.Graphics,
-    unit: UnitEntity,
-    x: number,
-    y: number,
-    r: number,
-    fx: number,
-    fy: number,
-  ): void {
-    // Perpendicular vector for placing two eyes side by side.
-    const sx = -fy;
-    const sy = fx;
-    const forward = r * 0.25;
-    const spread = r * 0.27;
-
-    if (unit.kind === 'sniper') {
-      const ex = x + fx * r * 0.24;
-      const ey = y + fy * r * 0.24;
-      g.fillStyle(0x160b28, 0.95);
-      g.fillCircle(ex, ey, r * 0.36);
-      g.fillStyle(0xf5f3ff, 0.94);
-      g.fillCircle(ex + fx * r * 0.1, ey + fy * r * 0.1, r * 0.14);
-      // Shoulder plate marks.
-      g.lineStyle(2, 0x3b2468, 0.5);
-      g.lineBetween(x - r * 0.42, y + r * 0.34, x + r * 0.42, y + r * 0.34);
-      return;
-    }
-
-    if (unit.kind === 'brute') {
-      g.lineStyle(2.2, 0x6b5205, 0.5);
-      g.lineBetween(x - r * 0.46, y + r * 0.48, x + r * 0.46, y + r * 0.48);
-      g.lineBetween(x - r * 0.34, y + r * 0.3, x + r * 0.34, y + r * 0.3);
-      g.lineStyle(2, 0x6b5205, 0.4);
-      g.lineBetween(x - r * 0.5, y + r * 0.06, x - r * 0.2, y + r * 0.2);
-      g.lineBetween(x + r * 0.5, y + r * 0.06, x + r * 0.2, y + r * 0.2);
-    }
-
-    if (unit.kind === 'totem') {
-      const cy = y - r * 0.5;
-      g.fillStyle(0x26340a, 0.92);
-      g.fillCircle(x, cy, r * 0.28);
-      g.fillStyle(0xf7ffe2, 0.92);
-      g.fillCircle(x, cy, r * 0.11);
-      g.lineStyle(2.2, 0x34470d, 0.55);
-      g.lineBetween(x - r * 0.3, y + r * 0.65, x + r * 0.3, y + r * 0.65);
-      return;
-    }
-
-    if (unit.kind === 'calf') {
-      g.lineStyle(2, 0x0b4f68, 0.42);
-      g.lineBetween(x - r * 0.42, y - r * 0.12, x + r * 0.42, y - r * 0.12);
-    }
-
-    const eye1x = x + fx * forward + sx * spread;
-    const eye1y = y + fy * forward + sy * spread;
-    const eye2x = x + fx * forward - sx * spread;
-    const eye2y = y + fy * forward - sy * spread;
-    g.fillStyle(0x150d0a, 0.9);
-    g.fillCircle(eye1x, eye1y, r * 0.11);
-    g.fillCircle(eye2x, eye2y, r * 0.11);
-    g.fillStyle(0xffffff, 0.55);
-    g.fillCircle(eye1x + r * 0.03, eye1y - r * 0.03, r * 0.035);
-    g.fillCircle(eye2x + r * 0.03, eye2y - r * 0.03, r * 0.035);
   }
 
   private isUnitBeingHealed(unit: UnitEntity): boolean {
@@ -1603,7 +1271,6 @@ export class ArenaScene extends Phaser.Scene {
       }
       case 'shield-blocked': {
         this.addRing(event.x, event.y, 52, 86, 0.4, GOLD, 3, 0.12);
-        this.addFloater(event.x, event.y - 58, 'SHIELDED', '#FDE68A', 15, 0.85);
         break;
       }
       case 'spell-impact': {

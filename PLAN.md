@@ -98,12 +98,19 @@ person can test the full match loop offline. The online friend match stays the n
    cost. The result screen offers **Rematch** and **Back to Menu**. A tutorial will be added
    later; the old rule chips on the Battle tab were removed.
    UI rules (updated December 2026): keep wording short; the shell looks like a phone app
-   on small screens and widens to a square frame (up to 860 px wide) on desktop. Six big
+   on small screens and widens to a square frame (up to 860 px wide) on desktop. Five big
    square tabs sit at the bottom, left to right: locked, **Deck**, **Battle**, locked,
-   locked, locked. Locked tabs, locked slots and locked game modes all show a “Work in
-   progress” popup. Card controls in battle: **1–4** selects a hand card, **left-click** on
-   the arena places the selected card, and **left-click drag** from a hand card to the
-   arena selects and places it in one move. Right-click or Esc cancels the selection.
+   locked, so Battle is in the middle. A top bar on the Battle tab shows three areas for
+   the player's **Level**, **Gold** and **Name**; all three are locked for now. Locked
+   tabs, locked slots, locked areas and locked game modes all show a “Work in progress”
+   popup. The Battle menu card fills the space down to the bottom nav. On the Deck tab,
+   the hover stats follow the mouse pointer and change with the card under it; the card
+   dropdown floats over the grid under the selected card and does not move other cards;
+   the card info modal is 560 px wide on desktop with larger text. Card controls in
+   battle: **1–4** selects a hand card, **left-click** on the arena places the selected
+   card, and **left-click drag** from a hand card to the arena selects and places it in
+   one move. While the dragged card is over the arena it hides and the tile placement
+   cursor takes its place. Right-click or Esc cancels the selection.
 7. Match end: a match ends when either main tower is destroyed, or when overtime ends.
    If overtime ends, the side that dealt the most tower damage wins; equal damage is a draw.
    Regular time is 3:00, overtime is 1:00.
@@ -130,11 +137,11 @@ Card types:
 | 1 | Ember Hatchling | Unit | Orange `#FF8A4C` | 2 | Fast, small melee fighter. Low health, medium damage. Attacks ground units, buildings and towers. |
 | 2 | Ironhide Calf | Unit | Sky blue `#38BDF8` | 3 | Basic all-rounder. Medium health, medium damage, medium speed. Attacks ground units, buildings and towers. |
 | 3 | Spore Sniper | Unit | Violet `#A78BFA` | 3 | Ranged attacker. Low health, medium damage, long reach. Attacks ground units, buildings and towers. |
-| 4 | Shellback Brute | Unit | Gold `#F5C518` | 4 | Slow tank. High health, low damage. Attacks **towers and buildings only**. Always walks to an enemy Decoy Totem when one is on the field. |
+| 4 | Shellback Brute | Unit | Gold `#F5C518` | 4 | Slow tank. High health, low damage. Attacks **towers and buildings only**. Goes to an enemy Decoy Totem when it is inside its sight range. |
 | 5 | Meteor Call | Offensive | Red `#D92D3A` | 4 | A meteor falls on a chosen spot after a short delay. Big damage in a small circle. Deals less damage to towers. |
 | 6 | Rift Toss | Offensive | Deep red `#B4234F` | 3 | Opens a rift on a chosen spot. Small damage in a small circle, and drops one Ember Hatchling there. |
 | 7 | Mending Spring | Support | Green `#2FBF71` | 3 | Places a healing circle on a chosen spot for a few seconds. Friendly units inside get health back each second. Does not heal towers. |
-| 8 | Decoy Totem | Support | Lime green `#A3E635` | 3 | Places a building on your half. It does not attack. Medium health, expires after 15 seconds. |
+| 8 | Decoy Totem | Support | Lime green `#A3E635` | 3 | Places a building on your half. It does not attack. It pulls nearby enemy units onto itself. Medium health, expires after 15 seconds. |
 
 Color rule: offense cards use shades of red, support cards use shades of green, and unit
 cards use the other colors. Every card also stores its own text color (`ink`) for contrast.
@@ -143,9 +150,9 @@ in the deck builder, the battle hand and the hand drag ghost.
 
 Rules for the support cards:
 
-- **Decoy Totem** draws enemy attention. Enemy units that attack towers and units will walk
-  to it when it is near them. Enemy units that attack **towers and buildings only**
-  (like Shellback Brute) always go to it if it is on the field.
+- **Decoy Totem** draws enemy attention. Enemy units that attack towers and units, and
+  units that attack **towers and buildings only** (like Shellback Brute), go to it when
+  it is inside their sight range (5.5 tiles from the unit's center).
 - **Mending Spring** heals only friendly units, not towers. It does not stack on itself.
 
 Rules for spells:
@@ -160,34 +167,49 @@ drawing or UI code:
 - **Arena grid (updated December 2026):** a tall portrait arena of **18 columns by 32
   rows** (the same tile count as Clash Royale), drawn as arena pixels with `TILE = 32`
   (576 × 1024). All ranges, radii, speeds and tower distances are defined in tiles in
-  `src/game/data.ts`, and stat lines show them in tiles. A visible grid covers the arena;
-  placement snaps to the center of the tile under the cursor, and the legal tiles light up
-  while a card is selected. River: rows 15–16. Bridges: columns 3.5 and 14.5 (far apart).
-  Side towers: columns 2.5 and 15.5, rows 8 (enemy) and 24 (player) — farther from the
-  bridges and wider apart than before. Main towers: column 9, rows 3.25 and 28.75.
+  `src/game/data.ts`, and stat lines show them in tiles. Both halves use the same light
+  blue field with dark blue grid lines, with no frame or rounded canvas edge. Pale roads
+  run from each main tower to its side towers and on to the matching bridge. River: rows
+  15–16. Bridges: columns 3.5 and 14.5 (far apart). Side towers line up with the bridges
+  at columns 3.5 and 14.5, rows 8 (enemy) and 24 (player), and are short square keeps.
+  Main towers: column 9, rows 4 and 28. Player towers are blue, enemy towers are red.
+  Tower text labels and the shielded label are gone; a tower shows only its health bar
+  and health number, and the main tower shows its health only after one side tower is
+  destroyed. Placement snaps to the center of the tile under the cursor, and the legal
+  tiles light up while a card is selected. The canvas is the same width as the hand and
+  Energy bar, and the timer is large and has no background box.
 - **Pacing (updated December 2026):** unit names, spell names, health and damage stay the
   same, but movement, attack speed and tower attack speed are much slower. Energy gain is
   unchanged.
-- **Towers:** side tower 2000 health, 58 damage, 1.6 s hit speed, 5.5 tile range; main
-  tower 3000 health, 42 damage, 2 s hit speed, 6 tile range. Side towers do more damage.
-  The main tower is shielded until at least one side tower falls (for units and spells).
-- **Units:** Ember Hatchling 420 HP / 72 damage / 1.35 s hit speed / 1.7 tiles per second;
-  Ironhide Calf 860 HP / 96 damage / 1.7 s / 1.1 tiles per second; Spore Sniper 390 HP /
-  88 damage / 2 s with a 3.25 tile ranged attack / 0.95 tiles per second; Shellback Brute
-  1900 HP / 115 damage / 2.6 s / 0.6 tiles per second, attacks towers and buildings only.
+- **Towers:** side tower 2000 health, 58 damage, 1.6 s hit speed, 5.5 tile range, 1.2
+  tile hit-box radius; main tower 3000 health, 42 damage, 2 s hit speed, 6 tile range,
+  1.45 tile hit-box radius. Side towers do more damage. The main tower is shielded until
+  at least one side tower falls (for units and spells).
+- **Units:** every unit has a **5.5 tile sight range** from its center. Ember Hatchling
+  420 HP / 72 damage / 1.35 s hit speed / 1.7 tiles per second; Ironhide Calf 860 HP /
+  96 damage / 1.7 s / 1.1 tiles per second; Spore Sniper 390 HP / 88 damage / 2 s with a
+  3.25 tile ranged attack / 0.95 tiles per second; Shellback Brute 1900 HP / 115 damage /
+  2.6 s / 0.6 tiles per second, attacks towers and buildings only. On the battlefield each
+  unit and building is drawn with its card character and a team-colored hit-box ring.
 - **Offense spells:** Meteor Call 540 damage, 2.5 tile radius, 35% damage to towers, 1.4 s
   delay. Rift Toss 130 damage, 2 tile radius, 50% damage to towers, 0.8 s delay, and spawns
   one Ember Hatchling on the ground. Both show a telegraph on the target spot first and can
   be placed anywhere in the arena.
-- **Decoy Totem:** 720 health, 15 s lifetime, 6 tile taunt radius, cannot attack. Must be
-  placed on the caster's half of the arena.
+- **Decoy Totem:** 720 health, 15 s lifetime, 5.5 tile taunt radius (the same as the
+  sight range), cannot attack. Must be placed on the caster's half of the arena unless
+  an enemy side is open.
 - **Support spell:** Mending Spring heals 85 health per second for 6 s in a 3 tile circle.
   It heals friendly units only, does not heal towers, does not stack, and can be placed
   anywhere in the arena.
-- **Placement and lanes:** units must be placed on the caster's half. Units and buildings
-  cannot be placed on water or on a bridge. There are only two bridges, one on the left
-  and one on the right; units cross the river only at those bridges. Player towers are blue
-  and on the bottom half; enemy towers are red and on the top half.
+- **Placement and lanes:** units and buildings must be placed on the caster's half, or on
+  the opponent's half on a side whose side tower is destroyed (both sides when both side
+  towers are destroyed). Units and buildings cannot be placed on water or on a bridge.
+  There are only two bridges, one on the left and one on the right; units cross the river
+  only at those bridges. A unit keeps to the lane it was placed on and only moves to the
+  other lane when its target is there (an enemy unit inside its sight range, or a
+  building a building-only unit targets). A unit locks onto the first thing it sees
+  inside its sight range and keeps that target until the target dies, leaves sight
+  range, or (for the main tower) is no longer attackable.
 - **Energy:** starts at 5, max 10, 1 point every 2.8 s. It earns 2× from 2:00 remaining and
   3× during overtime. The bar has 10 light-blue segments and a decimal number on the left.
 - **Match:** 3:00 regular time + 1:00 overtime. Destroying the enemy main tower wins.

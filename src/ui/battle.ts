@@ -162,7 +162,7 @@ export class BattleSession {
             <div class="arena-hud">
               <div class="opponent-chip">
                 <span class="opponent-sigil" aria-hidden="true">${icon('claw')}</span>
-                <strong>${OPPONENT.name}</strong>
+                <strong><span class="opp-name-full">${OPPONENT.name}</span><span class="opp-name-short">${OPPONENT.shortName}</span></strong>
               </div>
               <div class="timer-chip" id="timer-chip" aria-live="off">
                 <span class="timer-phase" id="timer-phase"></span>
@@ -250,10 +250,17 @@ export class BattleSession {
     if (this.destroyed || !this.stage || !this.arenaShell) return;
     // clientWidth/clientHeight include the stage padding, so subtract it to fit the content box.
     const stageStyle = window.getComputedStyle(this.stage);
-    const availableWidth =
+    const stageWidth =
       this.stage.clientWidth -
       parseFloat(stageStyle.paddingLeft || '0') -
       parseFloat(stageStyle.paddingRight || '0');
+    // Keep the canvas no wider than the hand row inside the dock padding.
+    const dock = this.handRow.parentElement;
+    const dockStyle = dock ? window.getComputedStyle(dock) : null;
+    const dockPad = dockStyle
+      ? parseFloat(dockStyle.paddingLeft || '0') + parseFloat(dockStyle.paddingRight || '0')
+      : 0;
+    const availableWidth = Math.min(stageWidth, Math.max(1, this.view.clientWidth - dockPad));
     const availableHeight =
       this.stage.clientHeight -
       parseFloat(stageStyle.paddingTop || '0') -
@@ -265,6 +272,8 @@ export class BattleSession {
     const height = Math.max(1, Math.floor(ARENA.height * scale));
     this.arenaShell.style.width = `${width}px`;
     this.arenaShell.style.height = `${height}px`;
+    // The hand and Energy bar share the canvas width on every screen size.
+    this.view.style.setProperty('--battle-w', `${width}px`);
     this.game?.scale.refresh();
   }
 
@@ -458,6 +467,9 @@ export class BattleSession {
     }
 
     if (!drag.ghost) return;
+    // Over the arena the card hides and the tile placement cursor takes over.
+    const overArena = this.clientToArena(event.clientX, event.clientY) !== null;
+    drag.ghost.classList.toggle('is-hidden', overArena);
     drag.ghost.style.left = `${event.clientX}px`;
     drag.ghost.style.top = `${event.clientY}px`;
     event.preventDefault();
@@ -558,7 +570,7 @@ export class BattleSession {
       this.pulseEnergy();
     } else if (result.reason === 'invalid-placement') {
       this.showToast(
-        card.spell ? 'Place inside the arena.' : 'Place on your half of the arena.',
+        card.spell ? 'Place inside the arena.' : 'Place on your half or an open side.',
       );
     }
   }

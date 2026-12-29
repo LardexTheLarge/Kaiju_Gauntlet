@@ -137,20 +137,19 @@ export const ARENA = {
   /** Extra inset used when a Rift Toss spawn must be moved onto ground. */
   riftGroundInset: tiles(0.375),
   /**
-   * Towers sit far back from the bridges and wide apart: side towers on
-   * columns 2.5 and 15.5, rows 8 and 24; main towers on column 9, rows
-   * 3.25 and 28.75 (kept off the canvas edge so their labels fit).
+   * Side towers line up with the bridges (columns 3.5 and 14.5) on rows 8
+   * and 24. Main towers sit on column 9, rows 4 and 28.
    */
   towerPositions: {
     player: {
-      left: { x: tiles(2.5), y: tiles(24) },
-      right: { x: tiles(15.5), y: tiles(24) },
-      main: { x: tiles(9), y: tiles(28.75) },
+      left: { x: tiles(3.5), y: tiles(24) },
+      right: { x: tiles(14.5), y: tiles(24) },
+      main: { x: tiles(9), y: tiles(28) },
     },
     enemy: {
-      left: { x: tiles(2.5), y: tiles(8) },
-      right: { x: tiles(15.5), y: tiles(8) },
-      main: { x: tiles(9), y: tiles(3.25) },
+      left: { x: tiles(3.5), y: tiles(8) },
+      right: { x: tiles(14.5), y: tiles(8) },
+      main: { x: tiles(9), y: tiles(4) },
     },
   },
 } as const;
@@ -164,7 +163,7 @@ export const TOWERS = {
     damage: 58,
     hitSpeed: 1.6,
     range: tiles(5.5),
-    radius: tiles(1),
+    radius: tiles(1.2),
   },
   main: {
     name: 'Main Tower',
@@ -172,7 +171,7 @@ export const TOWERS = {
     damage: 42,
     hitSpeed: 2,
     range: tiles(6),
-    radius: tiles(1.25),
+    radius: tiles(1.45),
   },
 } as const;
 
@@ -238,7 +237,7 @@ export const CARDS: CardDefinition[] = [
       range: tiles(0.3),
       speed: tiles(1.7),
       radius: tiles(0.55),
-      aggroRange: tiles(3.5),
+      aggroRange: tiles(5.5),
       targets: 'groundAndTowers',
       moveLabel: 'Fast',
     },
@@ -259,7 +258,7 @@ export const CARDS: CardDefinition[] = [
       range: tiles(0.35),
       speed: tiles(1.1),
       radius: tiles(0.7),
-      aggroRange: tiles(3.5),
+      aggroRange: tiles(5.5),
       targets: 'groundAndTowers',
       moveLabel: 'Medium',
     },
@@ -280,7 +279,7 @@ export const CARDS: CardDefinition[] = [
       range: tiles(3.25),
       speed: tiles(0.95),
       radius: tiles(0.6),
-      aggroRange: tiles(4),
+      aggroRange: tiles(5.5),
       targets: 'groundAndTowers',
       moveLabel: 'Medium',
     },
@@ -301,7 +300,7 @@ export const CARDS: CardDefinition[] = [
       range: tiles(0.4),
       speed: tiles(0.6),
       radius: tiles(0.85),
-      aggroRange: 0,
+      aggroRange: tiles(5.5),
       targets: 'buildingsAndTowers',
       moveLabel: 'Slow',
     },
@@ -361,11 +360,11 @@ export const CARDS: CardDefinition[] = [
     cost: 3,
     color: '#A3E635',
     ink: '#172304',
-    description: 'Draws nearby enemies. Brutes always walk to it.',
+    description: 'Draws nearby enemies onto itself. No attack.',
     building: {
       health: 720,
       lifetime: 15,
-      tauntRadius: tiles(6),
+      tauntRadius: tiles(5.5),
       radius: tiles(0.75),
     },
   },
@@ -414,7 +413,7 @@ export function getCardStatLines(card: CardDefinition): Array<{ label: string; v
       { label: 'Hit speed', value: seconds(u.hitSpeed) },
       { label: 'Range', value: u.range >= tiles(1.5) ? formatTiles(u.range) : 'Melee' },
       { label: 'Move speed', value: `${formatTiles(u.speed)}/s (${u.moveLabel})` },
-      { label: 'Sight range', value: u.aggroRange > 0 ? formatTiles(u.aggroRange) : 'Ignores units' },
+      { label: 'Sight range', value: formatTiles(u.aggroRange) },
       {
         label: 'Targets',
         value: u.targets === 'buildingsAndTowers' ? 'Towers & buildings only' : 'Ground units & towers',

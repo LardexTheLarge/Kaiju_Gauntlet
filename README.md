@@ -37,14 +37,17 @@ npm run build      # production build (also needed before Live Server)
 
 ## How to play
 
-- **Bottom tabs:** six square tabs sit at the bottom. Left to right: locked, **Deck**, **Battle**, locked, locked, locked. Locked tabs show a "Work in progress" popup.
-- **Battle tab:** a raised panel holds the arena picture, the battle deck and two buttons. **Start Battle** starts a match only when Deck Slot 1 has all 8 cards. **Mode** opens the Game Mode page: **Practice** is selected, and **PvP** and **Ranked PvP** are locked for now.
-- **Deck tab:** the Deck panel holds the 8 deck slots and the Cards panel lists only the cards not in the deck. Hover a card to see a small stat line. Click a card to open a dropdown under it with **Add**/ **Remove** and **Info**. Info opens a full stat card with an X to close and an Add/Remove button. When no cards are left, the Cards panel says "More cards coming soon.". Deck Slots 2–4 are locked.
-- **Battle:** the arena is a tall 18 × 32 tile grid. Select a card and click a tile, or drag a hand card to a tile; the card snaps to that tile.
+- **Top bar (Battle tab):** three locked areas show the player's **Level**, **Gold** and **Name**. They show a "Work in progress" popup for now.
+- **Bottom tabs:** five square tabs sit at the bottom. Left to right: locked, **Deck**, **Battle**, locked, locked, so Battle is in the middle. Locked tabs show a "Work in progress" popup.
+- **Battle tab:** a raised panel fills the space down to the bottom nav and holds the arena picture, the battle deck and two buttons. **Start Battle** starts a match only when Deck Slot 1 has all 8 cards. **Mode** opens the Game Mode page: **Practice** is selected, and **PvP** and **Ranked PvP** are locked for now.
+- **Deck tab:** the Deck panel holds the 8 deck slots and the Cards panel lists only the cards not in the deck. Hover a card to see a small stat line that follows the mouse pointer. Click a card to open a dropdown that floats over the grid under it with **Add**/**Remove** and **Info**, without moving the other cards. Info opens a large full stat card with an X to close and an Add/Remove button. When no cards are left, the Cards panel says "More cards coming soon.". Deck Slots 2–4 are locked.
+- **Battle:** the arena is a tall 18 × 32 tile grid, light blue on both halves with dark blue grid lines, unpadded and without rounded edges. The canvas is the same width as the hand and Energy bar. Select a card and click a tile, or drag a hand card to a tile; the card snaps to that tile.
   - Press **1–4** to select the card in that hand slot.
   - **Left-click** the arena to place the selected card on the tile under the cursor. **Right-click** or **Esc** cancels.
-  - Or **drag** a hand card with the left mouse button and drop it on the arena to select and place it in one move.
-- Spells can go anywhere; units and Decoy Totem go on your own half.
+  - Or **drag** a hand card with the left mouse button and drop it on the arena to select and place it in one move. Over the arena the dragged card hides and you see the tile placement cursor instead.
+- Spells can go anywhere. Units and Decoy Totem go on your own half, or on the enemy half on a side whose side tower is destroyed (both sides when both are down).
+- Every unit has a 5.5 tile sight range, locks the first target it sees until that target dies or leaves that range, and keeps to the lane it was placed on unless its target pulls it to the other side.
+- On the battlefield each unit and building shows its card character and a team-colored hit-box ring. Side towers line up with the bridges and are short square keeps. The main tower shows its health only after one side tower is destroyed, and tower text labels are hidden.
 - Each card has one color: offense is red, support is green, units use other colors. Card faces use built-in vector art with the name and cost on top.
 - Units, attacks and spells are intentionally slow. Ranges and speeds are shown in tiles on the card info screens.
 

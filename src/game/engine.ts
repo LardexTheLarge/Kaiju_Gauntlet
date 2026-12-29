@@ -22,6 +22,8 @@ import {
   distance,
   nextWaypoint,
   toPlayableGround,
+  type Bridge,
+  type DeploymentOpenings,
 } from './pathing';
 import { createRng, randomSeed, shuffleCopy, type Rng } from './rng';
 import { BattleBot } from './bot';
@@ -47,13 +49,14 @@ export interface UnitEntity {
   range: number;
   speed: number;
   aggroRange: number;
+  /** Lane the unit was placed on. It stays on this lane unless a target pulls it. */
+  lane: 'left' | 'right';
   buildingOnly: boolean;
   isBuilding: boolean;
   tauntRadius: number;
   lifetime: number | null;
   maxLifetime: number | null;
   targetId: string | null;
-  retargetTimer: number;
   attackCooldown: number;
   hitFlash: number;
   attackFlash: number;
@@ -316,6 +319,19 @@ export class MatchEngine {
     );
   }
 
+  /**
+   * Sides of the opponent's half that are open to this team. A side opens when
+   * the opponent's side tower on that lane is destroyed.
+   */
+  deploymentOpenings(team: Team): DeploymentOpenings {
+    const enemyTeam = otherTeam(team);
+    const fell = (slot: TowerSlot): boolean =>
+      this.towers.some(
+        (tower) => tower.team === enemyTeam && tower.slot === slot && tower.health <= 0,
+      );
+    return { left: fell('left'), right: fell('right') };
+  }
+
   isTowerTargetable(tower: TowerEntity): boolean {
     if (tower.health <= 0) return false;
     return tower.slot !== 'main' || this.isMainExposed(tower.team);
@@ -395,7 +411,7 @@ export class MatchEngine {
     if (!Number.isFinite(x) || !Number.isFinite(y)) {
       return { ok: false, reason: 'invalid-placement' };
     }
-    if (!canPlaceCardAt(card, team, x, y)) {
+    if (!canPlaceCardAt(card, team, x, y, this.deploymentOpenings(team))) {
       return { ok: false, reason: 'invalid-placement' };
     }
 
@@ -484,13 +500,13 @@ export class MatchEngine {
       range: cfg.range,
       speed: cfg.speed,
       aggroRange: cfg.aggroRange,
+      lane: x < ARENA.width / 2 ? 'left' : 'right',
       buildingOnly: cfg.targets === 'buildingsAndTowers',
       isBuilding: false,
       tauntRadius: 0,
       lifetime: null,
       maxLifetime: null,
       targetId: null,
-      retargetTimer: 0,
       attackCooldown: 0.3,
       hitFlash: 0,
       attackFlash: 0,
@@ -532,13 +548,13 @@ export class MatchEngine {
       range: 0,
       speed: 0,
       aggroRange: 0,
+      lane: x < ARENA.width / 2 ? 'left' : 'right',
       buildingOnly: true,
       isBuilding: true,
       tauntRadius: cfg.tauntRadius,
       lifetime: cfg.lifetime,
       maxLifetime: cfg.lifetime,
       targetId: null,
-      retargetTimer: 0,
       attackCooldown: 0,
       hitFlash: 0,
       attackFlash: 0,
@@ -785,16 +801,22 @@ export class MatchEngine {
       }
 
       if (unit.attackCooldown > 0) unit.attackCooldown -= h;
-      unit.retargetTimer -= h;
 
+      // Keep the first target the unit saw until it dies or leaves sight range.
       let target = this.resolveTarget(unit.targetId);
-      if (!target || unit.retargetTimer <= 0) {
+      if (target && !this.targetStillInSight(unit, target)) target = null;
+      if (!target) {
         target = this.chooseTarget(unit);
         unit.targetId = target ? target.refId : null;
-        unit.retargetTimer = 0.22;
       }
       if (!target) {
-        unit.moving = false;
+        // Nothing in sight: march up the unit's lane toward the next tower.
+        const march = this.marchGoal(unit);
+        if (!march) {
+          unit.moving = false;
+          continue;
+        }
+        this.moveUnitToward(unit, march.x, march.y, h, march.bridge);
         continue;
       }
 
@@ -833,32 +855,72 @@ export class MatchEngine {
         continue;
       }
 
-      const waypoint = nextWaypoint(unit, { x: target.x, y: target.y });
-      const wx = waypoint.x - unit.x;
-      const wy = waypoint.y - unit.y;
-      const wlen = Math.hypot(wx, wy);
-      if (wlen <= 1e-6) {
-        unit.moving = false;
-        continue;
-      }
-      const stepLength = Math.min(wlen, unit.speed * h);
-      unit.x = clamp(unit.x + (wx / wlen) * stepLength, ARENA.bounds.left, ARENA.bounds.right);
-      unit.y = clamp(unit.y + (wy / wlen) * stepLength, ARENA.bounds.top, ARENA.bounds.bottom);
-      unit.facingX = wx / wlen;
-      unit.facingY = wy / wlen;
-      unit.moving = true;
-
-      // Keep a ground unit from ever sliding into the river outside a bridge.
-      if (
-        arenaHalfAt(unit.y) === 'water' &&
-        !ARENA.bridges.some((bridge) => Math.abs(unit.x - bridge.x) <= ARENA.bridgeHalfWidth)
-      ) {
-        const nearest = ARENA.bridges.reduce((best, bridge) =>
-          Math.abs(unit.x - bridge.x) < Math.abs(unit.x - best.x) ? bridge : best,
-        );
-        unit.x = nearest.x;
-      }
+      this.moveUnitToward(unit, target.x, target.y, h);
     }
+  }
+
+  /** Moves a unit toward a point, routing around the river. */
+  private moveUnitToward(
+    unit: UnitEntity,
+    targetX: number,
+    targetY: number,
+    h: number,
+    preferredBridge?: Bridge,
+  ): void {
+    const waypoint = nextWaypoint(unit, { x: targetX, y: targetY }, preferredBridge);
+    const wx = waypoint.x - unit.x;
+    const wy = waypoint.y - unit.y;
+    const wlen = Math.hypot(wx, wy);
+    if (wlen <= 1e-6) {
+      unit.moving = false;
+      return;
+    }
+    const stepLength = Math.min(wlen, unit.speed * h);
+    unit.x = clamp(unit.x + (wx / wlen) * stepLength, ARENA.bounds.left, ARENA.bounds.right);
+    unit.y = clamp(unit.y + (wy / wlen) * stepLength, ARENA.bounds.top, ARENA.bounds.bottom);
+    unit.facingX = wx / wlen;
+    unit.facingY = wy / wlen;
+    unit.moving = true;
+
+    // Keep a ground unit from ever sliding into the river outside a bridge.
+    if (
+      arenaHalfAt(unit.y) === 'water' &&
+      !ARENA.bridges.some((bridge) => Math.abs(unit.x - bridge.x) <= ARENA.bridgeHalfWidth)
+    ) {
+      const nearest = ARENA.bridges.reduce((best, bridge) =>
+        Math.abs(unit.x - bridge.x) < Math.abs(unit.x - best.x) ? bridge : best,
+      );
+      unit.x = nearest.x;
+    }
+  }
+
+  /** A unit target is dropped when it leaves the unit's sight range; towers stay locked. */
+  private targetStillInSight(unit: UnitEntity, target: ResolvedTarget): boolean {
+    if (target.kind === 'tower') return true;
+    return distance(unit.x, unit.y, target.x, target.y) <= unit.aggroRange;
+  }
+
+  private laneBridge(unit: UnitEntity): Bridge {
+    return ARENA.bridges.find((bridge) => bridge.id === unit.lane) ?? ARENA.bridges[0];
+  }
+
+  /**
+   * Where a unit with nothing in sight walks: its own lane tower while it stands,
+   * then the main tower or the last tower still open. The march keeps the lane
+   * bridge so the unit stays on the side of the map it was placed on.
+   */
+  private marchGoal(unit: UnitEntity): { x: number; y: number; bridge?: Bridge } | null {
+    const enemyTeam = otherTeam(unit.team);
+    const towers = this.towers.filter(
+      (tower) => tower.team === enemyTeam && this.isTowerTargetable(tower),
+    );
+    if (towers.length === 0) return null;
+    const sameLane = towers.find((tower) => tower.slot === unit.lane);
+    const main = towers.find((tower) => tower.slot === 'main');
+    const pick = sameLane ?? main ?? towers[0];
+    const bridge =
+      pick.slot === 'main' || pick.slot === unit.lane ? this.laneBridge(unit) : undefined;
+    return { x: pick.x, y: pick.y, bridge };
   }
 
   private resolveTarget(refId: string | null): ResolvedTarget | null {
@@ -892,6 +954,7 @@ export class MatchEngine {
     return null;
   }
 
+  /** Picks the first thing this unit sees inside its sight range (5.5 tiles from its center). */
   private chooseTarget(unit: UnitEntity): ResolvedTarget | null {
     const enemyTeam = otherTeam(unit.team);
     const enemies = this.units.filter(
@@ -901,44 +964,38 @@ export class MatchEngine {
       (tower) => tower.team === enemyTeam && this.isTowerTargetable(tower),
     );
 
-    const nearestUnit = (candidates: UnitEntity[]): UnitEntity | null => {
-      let best: UnitEntity | null = null;
-      let bestDistance = Number.POSITIVE_INFINITY;
-      for (const candidate of candidates) {
-        const d = distance(unit.x, unit.y, candidate.x, candidate.y);
-        if (d < bestDistance) {
-          best = candidate;
-          bestDistance = d;
-        }
+    let bestUnit: UnitEntity | null = null;
+    let bestUnitDistance = Number.POSITIVE_INFINITY;
+    for (const candidate of enemies) {
+      const d = distance(unit.x, unit.y, candidate.x, candidate.y);
+      if (d > unit.aggroRange) continue;
+      if (unit.buildingOnly) {
+        // Brutes only see buildings.
+        if (candidate.kind !== 'totem') continue;
+      } else if (candidate.kind === 'totem' && d > Math.min(candidate.tauntRadius, unit.aggroRange)) {
+        continue;
       }
-      return best;
-    };
-
-    if (unit.buildingOnly) {
-      const totems = enemies.filter((candidate) => candidate.kind === 'totem');
-      const totem = nearestUnit(totems);
-      if (totem) return this.unitTarget(totem);
-      return this.nearestTowerTarget(unit, towers);
+      if (d < bestUnitDistance) {
+        bestUnit = candidate;
+        bestUnitDistance = d;
+      }
     }
+    if (bestUnit) return this.unitTarget(bestUnit);
 
-    // Decoy Totem pulls nearby enemy units away from towers and units.
-    const tauntingTotems = enemies.filter(
-      (candidate) =>
-        candidate.kind === 'totem' &&
-        distance(unit.x, unit.y, candidate.x, candidate.y) <= candidate.tauntRadius,
-    );
-    const totem = nearestUnit(tauntingTotems);
-    if (totem) return this.unitTarget(totem);
-
-    const nearEnemies = enemies.filter(
-      (candidate) =>
-        candidate.kind !== 'totem' &&
-        distance(unit.x, unit.y, candidate.x, candidate.y) <= unit.aggroRange,
-    );
-    const near = nearestUnit(nearEnemies);
-    if (near) return this.unitTarget(near);
-
-    return this.nearestTowerTarget(unit, towers);
+    // No unit in sight: a tower is seen only inside sight range, and the lane
+    // tower wins when both are in sight so units do not drift across lanes.
+    let bestTower: TowerEntity | null = null;
+    let bestTowerDistance = Number.POSITIVE_INFINITY;
+    for (const tower of towers) {
+      const d = distance(unit.x, unit.y, tower.x, tower.y);
+      if (d > unit.aggroRange) continue;
+      if (tower.slot === unit.lane) return this.towerTarget(tower);
+      if (d < bestTowerDistance) {
+        bestTower = tower;
+        bestTowerDistance = d;
+      }
+    }
+    return bestTower ? this.towerTarget(bestTower) : null;
   }
 
   private unitTarget(unit: UnitEntity): ResolvedTarget {
@@ -952,24 +1009,14 @@ export class MatchEngine {
     };
   }
 
-  private nearestTowerTarget(unit: UnitEntity, towers: TowerEntity[]): ResolvedTarget | null {
-    let best: TowerEntity | null = null;
-    let bestDistance = Number.POSITIVE_INFINITY;
-    for (const tower of towers) {
-      const d = distance(unit.x, unit.y, tower.x, tower.y);
-      if (d < bestDistance) {
-        best = tower;
-        bestDistance = d;
-      }
-    }
-    if (!best) return null;
+  private towerTarget(tower: TowerEntity): ResolvedTarget {
     return {
-      refId: `t:${best.id}`,
+      refId: `t:${tower.id}`,
       kind: 'tower',
-      entity: best,
-      x: best.x,
-      y: best.y,
-      radius: best.radius,
+      entity: tower,
+      x: tower.x,
+      y: tower.y,
+      radius: tower.radius,
     };
   }
 

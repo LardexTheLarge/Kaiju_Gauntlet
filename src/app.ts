@@ -68,6 +68,12 @@ export class App {
   private readonly onRootClick = (event: MouseEvent): void => {
     this.handleRootClick(event);
   };
+  private readonly onRootPointerMove = (event: PointerEvent): void => {
+    this.handleRootPointerMove(event);
+  };
+  private readonly onRootFocusIn = (event: FocusEvent): void => {
+    this.handleRootFocusIn(event);
+  };
   private readonly onWindowKeyDown = (event: KeyboardEvent): void => {
     this.handleWindowKeyDown(event);
   };
@@ -82,6 +88,8 @@ export class App {
     };
 
     this.root.addEventListener('click', this.onRootClick);
+    this.root.addEventListener('pointermove', this.onRootPointerMove);
+    this.root.addEventListener('focusin', this.onRootFocusIn);
     window.addEventListener('keydown', this.onWindowKeyDown);
 
     this.renderShell();
@@ -111,15 +119,37 @@ export class App {
 
   private shellTemplate(): string {
     const tab = this.state.tab;
+    const menu = tab === 'battle' && !this.state.modePage;
     return `
       <div class="app-shell" data-tab="${tab}">
-        <main class="main" id="main">
+        ${tab === 'battle' ? this.topNavMarkup() : ''}
+        <main class="main ${menu ? 'main--menu' : ''}" id="main">
           ${tab === 'battle' ? (this.state.modePage ? this.modePageMarkup() : this.battleMenuMarkup()) : this.decksViewMarkup()}
         </main>
         ${this.bottomNavMarkup()}
         <div class="shell-toast" id="shell-toast" role="status" aria-live="polite"></div>
         <div class="modal-layer" id="modal-layer" hidden></div>
       </div>
+    `;
+  }
+
+  /** Top bar on the Battle tab: level, gold and player name. All locked for now. */
+  private topNavMarkup(): string {
+    return `
+      <header class="top-nav" aria-label="Player profile">
+        <button type="button" class="top-slot top-slot--level" data-action="locked" aria-label="Level, locked">
+          ${icon('lock')}
+          <span class="top-slot__text"><small>Level</small><strong>Locked</strong></span>
+        </button>
+        <button type="button" class="top-slot top-slot--gold" data-action="locked" aria-label="Gold, locked">
+          ${icon('lock')}
+          <span class="top-slot__text"><small>Gold</small><strong>Locked</strong></span>
+        </button>
+        <button type="button" class="top-slot top-slot--name" data-action="locked" aria-label="Name, locked">
+          ${icon('lock')}
+          <span class="top-slot__text"><small>Name</small><strong>Locked</strong></span>
+        </button>
+      </header>
     `;
   }
 
@@ -140,7 +170,6 @@ export class App {
           ${icon('swords')}
           <span>Battle</span>
         </button>
-        ${lockedTab}
         ${lockedTab}
         ${lockedTab}
       </nav>
@@ -341,18 +370,23 @@ export class App {
     const quick = getCardQuickStats(card)
       .map((stat) => `<span><b>${stat.label}</b> ${stat.value}</span>`)
       .join('');
+    // The dropdown lives in the same cell and floats over the grid, so the
+    // other cards never move when it opens.
     return `
-      <button
-        type="button"
-        class="card-tile ${open ? 'is-open' : ''}"
-        data-action="card-menu"
-        data-card-id="${card.id}"
-        aria-expanded="${open}"
-        aria-label="${card.name}, ${CARD_TYPE_LABEL[card.type]}, costs ${card.cost} Energy. Open options."
-      >
-        ${this.cardFaceMarkup(card)}
-        <span class="card-quick" aria-hidden="true">${quick}</span>
-      </button>
+      <div class="card-cell">
+        <button
+          type="button"
+          class="card-tile ${open ? 'is-open' : ''}"
+          data-action="card-menu"
+          data-card-id="${card.id}"
+          aria-expanded="${open}"
+          aria-label="${card.name}, ${CARD_TYPE_LABEL[card.type]}, costs ${card.cost} Energy. Open options."
+        >
+          ${this.cardFaceMarkup(card)}
+          <span class="card-quick" aria-hidden="true">${quick}</span>
+        </button>
+        ${open ? this.cardDropdownMarkup(card) : ''}
+      </div>
     `;
   }
 
@@ -393,7 +427,6 @@ export class App {
       }
       const card = getCard(cardId);
       parts.push(this.cardTileMarkup(card));
-      if (this.state.openCardId === card.id) parts.push(this.cardDropdownMarkup(card));
     }
     return parts.join('');
   }
@@ -406,9 +439,48 @@ export class App {
     const parts: string[] = [];
     for (const card of available) {
       parts.push(this.cardTileMarkup(card));
-      if (this.state.openCardId === card.id) parts.push(this.cardDropdownMarkup(card));
     }
     return parts.join('');
+  }
+
+  /** Moves a card's hover stats with the mouse pointer and keeps them on screen. */
+  private handleRootPointerMove(event: PointerEvent): void {
+    if (this.battle || this.state.tab !== 'decks') return;
+    const target = event.target as HTMLElement | null;
+    const cell = target?.closest?.<HTMLElement>('.card-cell');
+    if (!cell) return;
+    const quick = cell.querySelector<HTMLElement>('.card-quick');
+    if (!quick) return;
+    const pad = 8;
+    const gap = 14;
+    const width = quick.offsetWidth;
+    const height = quick.offsetHeight;
+    let x = event.clientX + gap;
+    let y = event.clientY + gap;
+    if (x + width + pad > window.innerWidth) x = event.clientX - width - gap;
+    if (y + height + pad > window.innerHeight) y = event.clientY - height - gap;
+    quick.style.left = `${Math.max(pad, x)}px`;
+    quick.style.top = `${Math.max(pad, y)}px`;
+  }
+
+  /** Keyboard focus: show the stats right above the focused card instead of at the corner. */
+  private handleRootFocusIn(event: FocusEvent): void {
+    if (this.battle || this.state.tab !== 'decks') return;
+    const target = event.target as HTMLElement | null;
+    if (!target?.classList?.contains('card-tile')) return;
+    const cell = target.closest<HTMLElement>('.card-cell');
+    const quick = cell?.querySelector<HTMLElement>('.card-quick');
+    if (!cell || !quick) return;
+    const pad = 8;
+    const rect = cell.getBoundingClientRect();
+    const width = quick.offsetWidth;
+    const height = quick.offsetHeight;
+    let x = rect.left + rect.width / 2 - width / 2;
+    let y = rect.top - height - 6;
+    if (y < pad) y = rect.bottom + 6;
+    x = Math.min(Math.max(pad, x), Math.max(pad, window.innerWidth - width - pad));
+    quick.style.left = `${x}px`;
+    quick.style.top = `${y}px`;
   }
 
   // ---------------------------------------------------------------------------
