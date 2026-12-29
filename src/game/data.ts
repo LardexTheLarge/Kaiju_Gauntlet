@@ -175,12 +175,6 @@ export const CARD_TYPE_LABEL: Record<CardType, string> = {
   support: 'Support',
 };
 
-export const CARD_TYPE_HINT: Record<CardType, string> = {
-  unit: 'Fights on the field',
-  offense: 'Damages a target area',
-  support: 'Helps your units',
-};
-
 export const CARDS: CardDefinition[] = [
   {
     id: 'ember-hatchling',
@@ -189,8 +183,7 @@ export const CARDS: CardDefinition[] = [
     cost: 2,
     color: '#FF8A4C',
     ink: '#2A1104',
-    description:
-      'Fast, small melee fighter. Low health, medium damage. Attacks ground units, buildings, and towers.',
+    description: 'Fast melee fighter. Low health, medium damage.',
     unit: {
       kind: 'hatchling',
       health: 420,
@@ -211,8 +204,7 @@ export const CARDS: CardDefinition[] = [
     cost: 3,
     color: '#38BDF8',
     ink: '#042130',
-    description:
-      'A sturdy all-rounder. Medium health, medium damage, medium speed. Attacks ground units, buildings, and towers.',
+    description: 'Sturdy all-rounder. Medium health, damage and speed.',
     unit: {
       kind: 'calf',
       health: 860,
@@ -233,8 +225,7 @@ export const CARDS: CardDefinition[] = [
     cost: 3,
     color: '#A78BFA',
     ink: '#180B2E',
-    description:
-      'Ranged attacker. Low health, medium damage, and a long reach. Attacks ground units, buildings, and towers.',
+    description: 'Ranged attacker with long reach. Low health.',
     unit: {
       kind: 'sniper',
       health: 390,
@@ -255,8 +246,7 @@ export const CARDS: CardDefinition[] = [
     cost: 4,
     color: '#F5C518',
     ink: '#2B2102',
-    description:
-      'Slow tank with high health and low damage. Attacks towers and buildings only. Always walks to an enemy Decoy Totem when one is on the field.',
+    description: 'Slow tank. Attacks towers and buildings only.',
     unit: {
       kind: 'brute',
       health: 1900,
@@ -277,8 +267,7 @@ export const CARDS: CardDefinition[] = [
     cost: 4,
     color: '#D92D3A',
     ink: '#FFF5F2',
-    description:
-      'Call a meteor onto any spot after a short delay. It deals big damage in a small circle, but less damage to towers.',
+    description: 'Big circle damage after a short delay. Weak vs towers.',
     spell: {
       kind: 'meteor',
       radius: 84,
@@ -294,8 +283,7 @@ export const CARDS: CardDefinition[] = [
     cost: 3,
     color: '#B4234F',
     ink: '#FFF0F4',
-    description:
-      'Open a rift on any spot. It deals small damage in a small circle and drops one Ember Hatchling there.',
+    description: 'Small circle damage. Drops one Ember Hatchling.',
     spell: {
       kind: 'rift',
       radius: 70,
@@ -312,8 +300,7 @@ export const CARDS: CardDefinition[] = [
     cost: 3,
     color: '#2FBF71',
     ink: '#042417',
-    description:
-      'Place a healing circle on any spot. Friendly units inside heal every second, but towers are not healed. Multiple springs do not stack.',
+    description: 'Heals friendly units inside. Does not heal towers.',
     spell: {
       kind: 'mending',
       radius: 92,
@@ -328,8 +315,7 @@ export const CARDS: CardDefinition[] = [
     cost: 3,
     color: '#A3E635',
     ink: '#172304',
-    description:
-      'Place a totem on your half of the arena. It cannot attack, but nearby enemy units turn to attack it. Shellback Brutes always walk to it.',
+    description: 'Draws nearby enemies. Brutes always walk to it.',
     building: {
       health: 720,
       lifetime: 15,

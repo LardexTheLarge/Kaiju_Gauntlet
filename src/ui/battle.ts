@@ -12,7 +12,7 @@ import {
 import { MatchEngine, type BattleEvent, type EndReason } from '../game/engine';
 import { randomSeed } from '../game/rng';
 import { createArenaSceneClass, type ArenaBridge, type ArenaScene } from './arena-scene';
-import { icon, logoMark } from './icons';
+import { icon } from './icons';
 
 export interface BattleCallbacks {
   onExit: () => void;
@@ -20,6 +20,17 @@ export interface BattleCallbacks {
 }
 
 type BannerTone = 'neutral' | 'energy' | 'overtime' | 'player' | 'enemy';
+
+interface HandDrag {
+  index: number;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  dragging: boolean;
+  wasSelected: boolean;
+  button: HTMLElement;
+  ghost: HTMLElement | null;
+}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -56,15 +67,11 @@ export class BattleSession {
   private energyValue!: HTMLElement;
   private energyMeter!: HTMLElement;
   private segmentFills: HTMLElement[] = [];
-  private rateLabel!: HTMLElement;
-  private rateSub!: HTMLElement;
   private timerChip!: HTMLElement;
   private timerPhase!: HTMLElement;
   private timerValue!: HTMLElement;
-  private tip!: HTMLElement;
   private banner!: HTMLElement;
   private bannerTitle!: HTMLElement;
-  private bannerSub!: HTMLElement;
   private toast!: HTMLElement;
   private resultLayer!: HTMLElement;
 
@@ -73,6 +80,7 @@ export class BattleSession {
   private resizeObserver: ResizeObserver | null = null;
 
   private selectedIndex: number | null = null;
+  private drag: HandDrag | null = null;
   private lastHandSignature = '';
   private lastEnergyText = '';
   private lastTimeText = '';
@@ -92,6 +100,35 @@ export class BattleSession {
     this.handleKeyDown(event);
   };
 
+  private readonly onHandPointerDown = (event: PointerEvent): void => {
+    this.handleHandPointerDown(event);
+  };
+
+  private readonly onHandPointerMove = (event: PointerEvent): void => {
+    this.handleHandPointerMove(event);
+  };
+
+  private readonly onHandPointerUp = (event: PointerEvent): void => {
+    this.handleHandPointerUp(event);
+  };
+
+  private readonly onHandPointerCancel = (): void => {
+    this.endDrag();
+  };
+
+  private readonly onWindowBlur = (): void => {
+    this.endDrag();
+  };
+
+  /** Keyboard activation (Enter / Space) on a focused hand card. Pointer clicks are handled above. */
+  private readonly onHandClick = (event: MouseEvent): void => {
+    if (event.detail !== 0) return;
+    const button = (event.target as HTMLElement).closest<HTMLElement>('.hand-card');
+    if (!button) return;
+    const index = Number(button.dataset.handIndex);
+    if (Number.isInteger(index)) this.toggleSelection(index);
+  };
+
   constructor(root: HTMLElement, deck: CardId[], callbacks: BattleCallbacks) {
     this.root = root;
     this.callbacks = callbacks;
@@ -106,12 +143,7 @@ export class BattleSession {
     if (import.meta.env.DEV) {
       (window as unknown as KaijuDevWindow).__kaijuBattle = { engine: this.engine, session: this };
     }
-    this.showBanner(
-      'BATTLE START',
-      'Break a side tower to expose the main tower.',
-      'neutral',
-      2300,
-    );
+    this.showBanner('BATTLE START', 'neutral', 1600);
   }
 
   // ---------------------------------------------------------------------------
@@ -120,62 +152,37 @@ export class BattleSession {
 
   private template(): string {
     return `
-      <div class="battle-view" id="battle-view" data-phase="regular">
-        <header class="battle-topline">
-          <div class="battle-brand">
-            ${logoMark(24)}
-            <span>KAIJU GAUNTLET</span>
-          </div>
-          <p class="battle-tip" id="battle-tip">Pick a card from your hand, then click the arena to play it.</p>
-          <span class="battle-mode-chip">DEMO MATCH</span>
-        </header>
-
+      <div class="battle-view" id="battle-view">
         <div class="battle-stage" id="battle-stage">
           <div class="arena-shell" id="arena-shell">
             <div class="arena-host" id="arena-host"></div>
             <div class="arena-hud">
               <div class="opponent-chip">
                 <span class="opponent-sigil" aria-hidden="true">${icon('claw')}</span>
-                <span class="opponent-copy">
-                  <span class="hud-label">OPPONENT</span>
-                  <strong>${OPPONENT.name}</strong>
-                </span>
+                <strong>${OPPONENT.name}</strong>
               </div>
               <div class="timer-chip" id="timer-chip" aria-live="off">
-                <span class="timer-phase" id="timer-phase">REGULAR TIME</span>
+                <span class="timer-phase" id="timer-phase"></span>
                 <span class="timer-value" id="timer-value">3:00</span>
               </div>
               <div class="arena-banner" id="arena-banner" aria-live="polite">
                 <span class="arena-banner__title" id="arena-banner-title"></span>
-                <span class="arena-banner__sub" id="arena-banner-sub"></span>
               </div>
             </div>
           </div>
         </div>
 
         <div class="battle-dock">
+          <div class="battle-toast" id="battle-toast" role="status" aria-live="polite"></div>
           <div class="hand-row" id="hand-row" role="group" aria-label="Your hand"></div>
           <div class="energy-row" id="energy-row">
-            <div class="energy-readout" aria-hidden="true">
-              <span class="energy-caption">ENERGY</span>
-              <div class="energy-value-wrap">
-                <span class="energy-value" id="energy-value">5.0</span>
-                <span class="energy-cap">/ ${ENERGY.max}</span>
-              </div>
-            </div>
-            <div class="energy-bar-wrap">
-              <div class="energy-segments" id="energy-segments" role="meter" aria-label="Energy" aria-valuemin="0" aria-valuemax="${ENERGY.max}" aria-valuenow="${ENERGY.start}">
-                ${energySegmentsMarkup()}
-              </div>
-              <div class="energy-meta">
-                <span class="energy-rate" id="energy-rate-label">Standard Energy rate</span>
-                <span class="energy-next" id="energy-rate-sub">2× Energy at 2:00 remaining</span>
-              </div>
+            <span class="energy-value" id="energy-value">5.0</span>
+            <div class="energy-segments" id="energy-segments" role="meter" aria-label="Energy" aria-valuemin="0" aria-valuemax="${ENERGY.max}" aria-valuenow="${ENERGY.start}">
+              ${energySegmentsMarkup()}
             </div>
           </div>
         </div>
 
-        <div class="battle-toast" id="battle-toast" role="status" aria-live="polite"></div>
         <div class="result-layer" id="result-layer" hidden></div>
       </div>
     `;
@@ -196,15 +203,11 @@ export class BattleSession {
     this.energyRow = q('energy-row');
     this.energyValue = q('energy-value');
     this.energyMeter = q('energy-segments');
-    this.rateLabel = q('energy-rate-label');
-    this.rateSub = q('energy-rate-sub');
     this.timerChip = q('timer-chip');
     this.timerPhase = q('timer-phase');
     this.timerValue = q('timer-value');
-    this.tip = q('battle-tip');
     this.banner = q('arena-banner');
     this.bannerTitle = q('arena-banner-title');
-    this.bannerSub = q('arena-banner-sub');
     this.toast = q('battle-toast');
     this.resultLayer = q('result-layer');
     this.segmentFills = Array.from(
@@ -213,12 +216,11 @@ export class BattleSession {
   }
 
   private attachEvents(): void {
-    this.handRow.addEventListener('click', (event) => {
-      const button = (event.target as HTMLElement).closest<HTMLElement>('[data-hand-index]');
-      if (!button) return;
-      const index = Number(button.dataset.handIndex);
-      if (Number.isInteger(index)) this.handleHandClick(index);
-    });
+    // One pointer flow for both control styles:
+    // - press and release on a card: select it (or deselect it);
+    // - press, drag and release over the arena: play the card at the drop spot.
+    this.handRow.addEventListener('pointerdown', this.onHandPointerDown);
+    this.handRow.addEventListener('click', this.onHandClick);
 
     this.resultLayer.addEventListener('click', (event) => {
       const button = (event.target as HTMLElement).closest<HTMLElement>('[data-result-action]');
@@ -230,6 +232,7 @@ export class BattleSession {
 
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('resize', this.onResize);
+    window.addEventListener('blur', this.onWindowBlur);
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.fitArena());
       this.resizeObserver.observe(this.stage);
@@ -242,8 +245,16 @@ export class BattleSession {
 
   private fitArena(): void {
     if (this.destroyed || !this.stage || !this.arenaShell) return;
-    const availableWidth = this.stage.clientWidth;
-    const availableHeight = this.stage.clientHeight;
+    // clientWidth/clientHeight include the stage padding, so subtract it to fit the content box.
+    const stageStyle = window.getComputedStyle(this.stage);
+    const availableWidth =
+      this.stage.clientWidth -
+      parseFloat(stageStyle.paddingLeft || '0') -
+      parseFloat(stageStyle.paddingRight || '0');
+    const availableHeight =
+      this.stage.clientHeight -
+      parseFloat(stageStyle.paddingTop || '0') -
+      parseFloat(stageStyle.paddingBottom || '0');
     if (availableWidth < 10 || availableHeight < 10) return;
 
     const scale = Math.min(availableWidth / ARENA.width, availableHeight / ARENA.height);
@@ -291,7 +302,7 @@ export class BattleSession {
   }
 
   // ---------------------------------------------------------------------------
-  // Hand and card selection
+  // Hand: selection and drag
   // ---------------------------------------------------------------------------
 
   private selectedCard(): CardDefinition | null {
@@ -315,11 +326,12 @@ export class BattleSession {
           class="game-card hand-card"
           data-hand-index="${index}"
           style="--card-color:${card.color};--card-ink:${card.ink}"
-          aria-label="${card.name}, costs ${card.cost} Energy"
+          aria-label="${card.name}, costs ${card.cost} Energy. Press ${index + 1} to select."
           aria-pressed="false"
         >
-          <span class="game-card__name">${card.name}</span>
+          <span class="hand-card__key" aria-hidden="true">${index + 1}</span>
           <span class="game-card__cost" aria-hidden="true">${card.cost}</span>
+          <span class="game-card__name">${card.name}</span>
         </button>`;
       })
       .join('');
@@ -340,58 +352,174 @@ export class BattleSession {
       button.classList.toggle('is-selected', selected);
       button.setAttribute('aria-pressed', String(selected));
       button.setAttribute('aria-disabled', String(!affordable));
-      button.title = affordable
-        ? `Play ${card.name} (${card.cost} Energy)`
-        : `${card.name} needs ${card.cost} Energy`;
     });
   }
 
-  private updateTip(): void {
-    const card = this.selectedCard();
-    if (!card) {
-      this.tip.textContent = 'Pick a card from your hand, then click the arena to play it.';
-      this.tip.classList.remove('is-active');
-      return;
-    }
-    this.tip.textContent = card.spell
-      ? `Placing ${card.name} — click anywhere in the arena. Right-click or Esc to cancel.`
-      : `Placing ${card.name} — click your half of the arena. Right-click or Esc to cancel.`;
-    this.tip.classList.add('is-active');
-  }
-
-  private handleHandClick(index: number): void {
-    if (this.endShown || this.engine.phase === 'ended') return;
+  private selectCard(index: number): void {
     const hand = this.engine.hands.player;
-    if (index < 0 || index >= hand.length) return;
-    const card = getCard(hand[index]);
-    const energy = this.engine.energy.player;
-
-    if (this.selectedIndex === index) {
-      this.clearSelection();
-      return;
-    }
-
-    if (energy + 1e-9 < card.cost) {
-      this.showToast(
-        `${card.name} needs ${card.cost} Energy — ${(card.cost - energy).toFixed(1)} more.`,
-      );
-      this.pulseEnergy();
-      return;
-    }
-
+    const cardId = hand[index];
+    if (!cardId) return;
     this.selectedIndex = index;
-    this.arenaScene?.setSelection(card.id);
-    this.updateTip();
-    this.updateHandStates(energy);
+    this.arenaScene?.setSelection(getCard(cardId).id);
+    this.updateHandStates(this.engine.energy.player);
   }
 
   private clearSelection(): void {
     if (this.selectedIndex === null) return;
     this.selectedIndex = null;
     this.arenaScene?.setSelection(null);
-    this.updateTip();
     this.updateHandStates(this.engine.energy.player);
   }
+
+  /** Keyboard path: press 1–4 to select a card; press the same number again to deselect. */
+  private toggleSelection(index: number): void {
+    if (this.endShown || this.destroyed || this.engine.phase === 'ended') return;
+    const hand = this.engine.hands.player;
+    if (index < 0 || index >= hand.length) return;
+    if (this.selectedIndex === index) {
+      this.clearSelection();
+      return;
+    }
+    const card = getCard(hand[index]);
+    const energy = this.engine.energy.player;
+    if (energy + 1e-9 < card.cost) {
+      this.showToast(`Need ${card.cost} Energy for ${card.name}.`);
+      this.pulseEnergy();
+      return;
+    }
+    this.selectCard(index);
+  }
+
+  private handleHandPointerDown(event: PointerEvent): void {
+    if (event.button !== 0 || !event.isPrimary) return;
+    if (this.endShown || this.destroyed || this.engine.phase === 'ended') return;
+    const button = (event.target as HTMLElement).closest<HTMLElement>('.hand-card');
+    if (!button) return;
+    const index = Number(button.dataset.handIndex);
+    const hand = this.engine.hands.player;
+    const cardId = hand[index];
+    if (!Number.isInteger(index) || !cardId) return;
+
+    const card = getCard(cardId);
+    const energy = this.engine.energy.player;
+    if (energy + 1e-9 < card.cost) {
+      this.showToast(`Need ${card.cost} Energy for ${card.name}.`);
+      this.pulseEnergy();
+      return;
+    }
+
+    event.preventDefault();
+    if (this.drag) this.endDrag();
+
+    const wasSelected = this.selectedIndex === index;
+    if (!wasSelected) this.selectCard(index);
+
+    this.drag = {
+      index,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      dragging: false,
+      wasSelected,
+      button,
+      ghost: null,
+    };
+    window.addEventListener('pointermove', this.onHandPointerMove);
+    window.addEventListener('pointerup', this.onHandPointerUp);
+    window.addEventListener('pointercancel', this.onHandPointerCancel);
+  }
+
+  private handleHandPointerMove(event: PointerEvent): void {
+    const drag = this.drag;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    // The mouse button was released outside the window: stop the drag.
+    if (event.pointerType === 'mouse' && event.buttons === 0) {
+      this.endDrag();
+      return;
+    }
+
+    if (!drag.dragging) {
+      const distance = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY);
+      if (distance < 6) return;
+      drag.dragging = true;
+      const cardId = this.engine.hands.player[drag.index];
+      if (!cardId) {
+        this.endDrag();
+        return;
+      }
+      drag.ghost = this.createGhost(getCard(cardId));
+      drag.button.classList.add('is-dragging');
+      this.view.classList.add('is-dragging-card');
+    }
+
+    if (!drag.ghost) return;
+    drag.ghost.style.left = `${event.clientX}px`;
+    drag.ghost.style.top = `${event.clientY}px`;
+    event.preventDefault();
+  }
+
+  private handleHandPointerUp(event: PointerEvent): void {
+    const drag = this.drag;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    const { dragging, index, wasSelected } = drag;
+    const dropX = event.clientX;
+    const dropY = event.clientY;
+    this.endDrag();
+
+    if (dragging) {
+      const point = this.clientToArena(dropX, dropY);
+      if (point) this.placeCardAt(index, point.x, point.y);
+      return;
+    }
+
+    // A plain click on a card that was already selected deselects it.
+    if (wasSelected) this.clearSelection();
+  }
+
+  private endDrag(): void {
+    const drag = this.drag;
+    if (!drag) return;
+    window.removeEventListener('pointermove', this.onHandPointerMove);
+    window.removeEventListener('pointerup', this.onHandPointerUp);
+    window.removeEventListener('pointercancel', this.onHandPointerCancel);
+    drag.ghost?.remove();
+    drag.button.classList.remove('is-dragging');
+    this.view.classList.remove('is-dragging-card');
+    this.drag = null;
+  }
+
+  private createGhost(card: CardDefinition): HTMLElement {
+    const ghost = document.createElement('div');
+    ghost.className = 'game-card card-ghost';
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.style.setProperty('--card-color', card.color);
+    ghost.style.setProperty('--card-ink', card.ink);
+    ghost.innerHTML = `
+      <span class="game-card__cost">${card.cost}</span>
+      <span class="game-card__name">${card.name}</span>
+    `;
+    document.body.appendChild(ghost);
+    return ghost;
+  }
+
+  /** Convert a screen position to arena coordinates. Returns null when outside the arena. */
+  private clientToArena(clientX: number, clientY: number): { x: number; y: number } | null {
+    const canvas = this.game?.canvas;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) return null;
+    if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) {
+      return null;
+    }
+    return {
+      x: ((clientX - rect.left) / rect.width) * ARENA.width,
+      y: ((clientY - rect.top) / rect.height) * ARENA.height,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Placing cards
+  // ---------------------------------------------------------------------------
 
   private handleArenaClick(x: number, y: number, button: 'left' | 'right'): void {
     if (this.endShown || this.destroyed) return;
@@ -400,8 +528,11 @@ export class BattleSession {
       return;
     }
     if (this.engine.phase === 'ended' || this.selectedIndex === null) return;
+    this.placeCardAt(this.selectedIndex, x, y);
+  }
 
-    const index = this.selectedIndex;
+  private placeCardAt(index: number, x: number, y: number): void {
+    if (this.endShown || this.destroyed || this.engine.phase === 'ended') return;
     const cardId = this.engine.hands.player[index];
     if (!cardId) return;
     const card = getCard(cardId);
@@ -410,19 +541,16 @@ export class BattleSession {
     if (result.ok) {
       this.selectedIndex = null;
       this.arenaScene?.setSelection(null);
-      this.updateTip();
       this.syncFromEngine(false);
       return;
     }
 
     if (result.reason === 'not-enough-energy') {
-      this.showToast(`Not enough Energy for ${card.name}.`);
+      this.showToast(`Need ${card.cost} Energy for ${card.name}.`);
       this.pulseEnergy();
     } else if (result.reason === 'invalid-placement') {
       this.showToast(
-        card.spell
-          ? `Place ${card.name} inside the arena.`
-          : `${card.name} must be placed on your half of the arena.`,
+        card.spell ? 'Place inside the arena.' : 'Place on your half of the arena.',
       );
     }
   }
@@ -447,7 +575,7 @@ export class BattleSession {
       const index = Number(event.key) - 1;
       if (index < this.engine.hands.player.length) {
         event.preventDefault();
-        this.handleHandClick(index);
+        this.toggleSelection(index);
       }
     }
   }
@@ -509,28 +637,18 @@ export class BattleSession {
 
     if (force || phaseKey !== this.lastPhaseKey) {
       this.lastPhaseKey = phaseKey;
-      this.view.dataset.phase = phaseKey;
       this.timerChip.classList.toggle('is-surge', phaseKey === 'surge');
       this.timerChip.classList.toggle('is-overtime', phaseKey === 'overtime');
       this.timerChip.classList.toggle('is-ended', phaseKey === 'ended');
 
-      if (phaseKey === 'regular') {
-        this.timerPhase.textContent = 'REGULAR TIME';
-        this.rateLabel.textContent = 'Standard Energy rate';
-        this.rateSub.textContent = '2× Energy at 2:00 remaining';
-      } else if (phaseKey === 'surge') {
-        this.timerPhase.textContent = '2× ENERGY SURGE';
-        this.rateLabel.textContent = '2× Energy rate';
-        this.rateSub.textContent = 'Overtime begins at 0:00';
-      } else if (phaseKey === 'overtime') {
-        this.timerPhase.textContent = 'OVERTIME · 3× ENERGY';
-        this.rateLabel.textContent = '3× Overtime rate';
-        this.rateSub.textContent = 'Most tower damage wins at 0:00';
-      } else {
-        this.timerPhase.textContent = 'MATCH ENDED';
-        this.rateLabel.textContent = 'Match complete';
-        this.rateSub.textContent = 'Tower damage decides overtime ties';
-      }
+      this.timerPhase.textContent =
+        phaseKey === 'surge'
+          ? '2× ENERGY'
+          : phaseKey === 'overtime'
+            ? 'OVERTIME 3×'
+            : phaseKey === 'ended'
+              ? 'TIME UP'
+              : '';
     }
 
     const clockText = formatClock(engine.timeLeft);
@@ -561,37 +679,17 @@ export class BattleSession {
     switch (event.type) {
       case 'phase-changed': {
         if (event.phase === 'surge') {
-          this.showBanner(
-            '2× ENERGY SURGE',
-            'Both sides now earn Energy twice as fast.',
-            'energy',
-            2300,
-          );
+          this.showBanner('2× ENERGY', 'energy', 1800);
         } else {
-          this.showBanner(
-            'OVERTIME',
-            '3× Energy. Most tower damage wins when time runs out.',
-            'overtime',
-            2700,
-          );
+          this.showBanner('OVERTIME · 3×', 'overtime', 2000);
         }
         break;
       }
       case 'main-exposed': {
         if (event.team === 'enemy') {
-          this.showBanner(
-            `${OPPONENT.shortName.toUpperCase()}’S MAIN TOWER IS EXPOSED`,
-            'Break it to win the match.',
-            'player',
-            2400,
-          );
+          this.showBanner(`${OPPONENT.shortName.toUpperCase()} MAIN TOWER EXPOSED`, 'player', 1900);
         } else {
-          this.showBanner(
-            'YOUR MAIN TOWER IS EXPOSED',
-            'Defend it — one more push could end the match.',
-            'enemy',
-            2400,
-          );
+          this.showBanner('YOUR MAIN TOWER EXPOSED', 'enemy', 1900);
         }
         break;
       }
@@ -604,10 +702,9 @@ export class BattleSession {
     }
   }
 
-  private showBanner(title: string, subtitle: string, tone: BannerTone, duration: number): void {
+  private showBanner(title: string, tone: BannerTone, duration: number): void {
     if (this.destroyed) return;
     this.bannerTitle.textContent = title;
-    this.bannerSub.textContent = subtitle;
     this.banner.dataset.tone = tone;
     this.banner.classList.remove('is-visible');
     void this.banner.offsetWidth;
@@ -626,7 +723,7 @@ export class BattleSession {
     this.toastTimer = window.setTimeout(() => {
       this.toast.classList.remove('is-visible');
       this.toastTimer = null;
-    }, 2100);
+    }, 1700);
   }
 
   private pulseEnergy(): void {
@@ -643,16 +740,14 @@ export class BattleSession {
   private resultReasonText(reason: EndReason, winner: Team | 'draw'): string {
     const playerWon = winner === 'player';
     if (reason === 'main-tower') {
-      return playerWon
-        ? `${OPPONENT.shortName}’s main tower fell. The arena is yours.`
-        : 'Your main tower fell.';
+      return playerWon ? `${OPPONENT.shortName}'s main tower is down.` : 'Your main tower is down.';
     }
     if (reason === 'overtime-damage') {
       return playerWon
-        ? 'Overtime ended with you ahead on tower damage.'
-        : `Overtime ended with ${OPPONENT.shortName} ahead on tower damage.`;
+        ? 'Most tower damage.'
+        : `${OPPONENT.shortName} dealt more tower damage.`;
     }
-    return 'Overtime ended with equal tower damage.';
+    return 'Equal tower damage.';
   }
 
   private showResult(): void {
@@ -661,21 +756,16 @@ export class BattleSession {
     if (!result) return;
 
     this.endShown = true;
+    this.endDrag();
     this.selectedIndex = null;
     this.arenaScene?.setSelection(null);
     this.handRow.classList.add('is-locked');
-    this.updateTip();
     this.syncFromEngine(true);
 
     const playerWon = result.winner === 'player';
     const draw = result.winner === 'draw';
     const tone = playerWon ? 'win' : draw ? 'draw' : 'lose';
     const title = playerWon ? 'VICTORY' : draw ? 'DRAW' : 'DEFEAT';
-    const kicker = playerWon
-      ? 'THE GAUNTLET IS YOURS'
-      : draw
-        ? 'EVENLY MATCHED'
-        : 'THE GAUNTLET WINS THIS ROUND';
     const reason = this.resultReasonText(result.reason, result.winner);
 
     const yourDamage = Math.round(this.engine.damageDealt.player);
@@ -683,47 +773,26 @@ export class BattleSession {
     const maxDamage = Math.max(1, yourDamage, theirDamage);
     const yourBar = ((yourDamage / maxDamage) * 100).toFixed(1);
     const theirBar = ((theirDamage / maxDamage) * 100).toFixed(1);
-    const yourTowers = this.engine.towersStanding('player');
-    const theirTowers = this.engine.towersStanding('enemy');
-    const timePlayed = formatClock(Math.round(this.engine.elapsedSeconds));
 
     this.resultLayer.innerHTML = `
       <div class="result-backdrop">
         <section class="result-card result-card--${tone}" role="dialog" aria-modal="true" aria-labelledby="result-title" aria-describedby="result-reason">
-          <div class="result-aura" aria-hidden="true"></div>
           <div class="result-crest" aria-hidden="true">${icon(playerWon ? 'trophy' : 'swords')}</div>
-          <span class="result-kicker">${kicker}</span>
           <h2 class="result-title" id="result-title">${title}</h2>
           <p class="result-reason" id="result-reason">${reason}</p>
 
-          <div class="result-stats">
-            <div class="result-stat result-stat--wide">
-              <div class="result-stat-head">
-                <span>Tower damage</span>
-                <span class="result-stat-tag">YOU vs ${OPPONENT.shortName.toUpperCase()}</span>
-              </div>
-              <div class="damage-compare">
-                <div class="damage-side damage-side--you">
-                  <strong>${yourDamage.toLocaleString('en-US')}</strong>
-                  <span>You</span>
-                </div>
-                <div class="damage-bars" aria-hidden="true">
-                  <div class="damage-bar damage-bar--you"><span style="width:${yourBar}%"></span></div>
-                  <div class="damage-bar damage-bar--them"><span style="width:${theirBar}%"></span></div>
-                </div>
-                <div class="damage-side damage-side--them">
-                  <strong>${theirDamage.toLocaleString('en-US')}</strong>
-                  <span>${OPPONENT.shortName}</span>
-                </div>
-              </div>
+          <div class="damage-compare">
+            <div class="damage-side">
+              <strong>${yourDamage.toLocaleString('en-US')}</strong>
+              <span>You</span>
             </div>
-            <div class="result-stat">
-              <span>Towers left</span>
-              <strong>${yourTowers} <small>vs</small> ${theirTowers}</strong>
+            <div class="damage-bars" aria-hidden="true">
+              <div class="damage-bar damage-bar--you"><span style="width:${yourBar}%"></span></div>
+              <div class="damage-bar damage-bar--them"><span style="width:${theirBar}%"></span></div>
             </div>
-            <div class="result-stat">
-              <span>Match time</span>
-              <strong>${timePlayed}</strong>
+            <div class="damage-side">
+              <strong>${theirDamage.toLocaleString('en-US')}</strong>
+              <span>${OPPONENT.shortName}</span>
             </div>
           </div>
 
@@ -765,8 +834,10 @@ export class BattleSession {
       if (devWindow.__kaijuBattle?.session === this) delete devWindow.__kaijuBattle;
     }
 
+    this.endDrag();
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('blur', this.onWindowBlur);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
 

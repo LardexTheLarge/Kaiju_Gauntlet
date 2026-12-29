@@ -92,6 +92,11 @@ person can test the full match loop offline. The online friend match stays the n
    demo. Slot 1 starts empty on first run and needs all 8 unique cards. Card faces in the
    deck builder and hand show only name and cost (no art yet). The result screen offers
    **Rematch** and **Back to Menu**.
+   UI rules (updated December 2026): keep wording short; the shell looks like a phone app
+   on small screens and widens to a square frame (up to 860 px wide) on desktop. Card
+   controls in battle: **1–4** selects a hand card, **left-click** on the arena places the
+   selected card, and **left-click drag** from a hand card to the arena selects and places
+   it in one move. Right-click or Esc cancels the selection.
 7. Match end: a match ends when either main tower is destroyed, or when overtime ends.
    If overtime ends, the side that dealt the most tower damage wins; equal damage is a draw.
    Regular time is 3:00, overtime is 1:00.
@@ -189,7 +194,9 @@ The same code can later go into a Steam wrapper (for example Electron or Tauri).
   `src/game/pathing.ts`, `src/game/rng.ts` and `src/game/bot.ts`; Phaser drawing lives in
   `src/ui/arena-scene.ts`; the menu, deck builder and battle HUD live in `src/app.ts`,
   `src/ui/battle.ts`, `src/ui/illustrations.ts` and `src/styles.css`. Unit tests are in
-  `src/game/engine.test.ts`. Stack: Vite, TypeScript, Phaser 4, Vitest.
+  `src/game/engine.test.ts`. Stack: Vite, TypeScript, Phaser 4, Vitest. The build uses
+  relative asset paths (`base: './'`), so `dist/index.html` also runs from VS Code Live
+  Server (see `README.md`).
 - **Useful repos:**
   - `marginsystems/threejs-game-rendering`: skills for making a three.js browser game look good.
     Not needed for the demo. Use it later only if we move to 3D.

@@ -1,7 +1,6 @@
 import {
   ALL_CARD_IDS,
   CARDS,
-  CARD_TYPE_HINT,
   CARD_TYPE_LABEL,
   MATCH,
   OPPONENT,
@@ -13,7 +12,7 @@ import {
   type CardId,
 } from './game/data';
 import { BattleSession, type BattleCallbacks } from './ui/battle';
-import { arenaMapSvg, previewHudMarkup } from './ui/illustrations';
+import { arenaMapSvg } from './ui/illustrations';
 import { icon, logoMark } from './ui/icons';
 
 type TabId = 'battle' | 'decks';
@@ -117,62 +116,28 @@ export class App {
   private shellTemplate(): string {
     const ready = this.isDeckReady();
     const count = this.state.slot1.length;
+    const tab = this.state.tab;
     return `
-      <div class="app-shell" data-tab="${this.state.tab}">
-        ${this.railMarkup(count, ready)}
+      <div class="app-shell" data-tab="${tab}">
+        <header class="app-bar">
+          <button type="button" class="brand" data-action="tab" data-tab="battle" aria-label="Kaiju Gauntlet — Battle">
+            ${logoMark(30)}
+            <span class="brand-name">Kaiju Gauntlet</span>
+          </button>
+          <nav class="tabs" aria-label="Main">
+            <button type="button" class="tab ${tab === 'battle' ? 'is-active' : ''}" data-action="tab" data-tab="battle" ${tab === 'battle' ? 'aria-current="page"' : ''}>Battle</button>
+            <button type="button" class="tab ${tab === 'decks' ? 'is-active' : ''}" data-action="tab" data-tab="decks" ${tab === 'decks' ? 'aria-current="page"' : ''}>
+              Deck
+              <span class="tab-count ${ready ? 'is-ready' : ''}" data-tab-count>${count}/${MATCH.deckSize}</span>
+            </button>
+          </nav>
+        </header>
         <main class="main" id="main">
-          ${this.state.tab === 'battle' ? this.battleMenuMarkup() : this.decksViewMarkup()}
+          ${tab === 'battle' ? this.battleMenuMarkup() : this.decksViewMarkup()}
         </main>
         <div class="shell-toast" id="shell-toast" role="status" aria-live="polite"></div>
         <div class="modal-layer" id="modal-layer" hidden></div>
       </div>
-    `;
-  }
-
-  private railMarkup(count: number, ready: boolean): string {
-    const tab = this.state.tab;
-    const deckSub = ready ? 'Deck ready · 8 / 8' : `Deck ${count} / ${MATCH.deckSize}`;
-    return `
-      <aside class="rail">
-        <button type="button" class="brand" data-action="tab" data-tab="battle" aria-label="Kaiju Gauntlet — Battle menu">
-          ${logoMark(42)}
-          <span class="brand-copy">
-            <strong>KAIJU</strong>
-            <span>GAUNTLET</span>
-          </span>
-        </button>
-
-        <nav class="rail-nav" aria-label="Primary">
-          <button type="button" class="nav-tab ${tab === 'battle' ? 'is-active' : ''}" data-action="tab" data-tab="battle" ${tab === 'battle' ? 'aria-current="page"' : ''}>
-            <span class="nav-icon">${icon('flame')}</span>
-            <span class="nav-copy">
-              <span class="nav-label">Battle</span>
-              <span class="nav-sub">Main menu</span>
-            </span>
-            <span class="nav-chevron">${icon('chevron-right')}</span>
-          </button>
-          <button type="button" class="nav-tab ${tab === 'decks' ? 'is-active' : ''}" data-action="tab" data-tab="decks" ${tab === 'decks' ? 'aria-current="page"' : ''}>
-            <span class="nav-icon">${icon('cards')}</span>
-            <span class="nav-copy">
-              <span class="nav-label">Cards &amp; Decks</span>
-              <span class="nav-sub" data-nav-sub="decks">${deckSub}</span>
-            </span>
-            <span class="nav-dot ${ready ? 'is-ready' : ''}" data-nav-dot="decks" aria-hidden="true"></span>
-            <span class="nav-chevron">${icon('chevron-right')}</span>
-          </button>
-        </nav>
-
-        <div class="rail-footer">
-          <div class="promise-card">
-            <span class="promise-icon">${icon('shield')}</span>
-            <span class="promise-copy">
-              <strong>Fair to the core.</strong>
-              <span>No paid power. No paid levels.</span>
-            </span>
-          </div>
-          <span class="build-tag">DEMO BUILD 0.1</span>
-        </div>
-      </aside>
     `;
   }
 
@@ -199,116 +164,50 @@ export class App {
   private battleMenuMarkup(): string {
     const ready = this.isDeckReady();
     const count = this.state.slot1.length;
-    const deckClass = ready ? 'is-ready' : count > 0 ? 'is-partial' : 'is-empty';
-    const deckStatus = ready
-      ? `${icon('check')} Selected for battle`
-      : count > 0
-        ? `${count} / ${MATCH.deckSize} cards`
-        : 'No deck selected';
-    const deckCopy = ready
-      ? `Deck Slot 1 · ${MATCH.deckSize} of ${MATCH.deckSize} cards. This is your selected battle deck.`
-      : count > 0
-        ? `Deck Slot 1 · ${MATCH.deckSize - count} more card${MATCH.deckSize - count === 1 ? '' : 's'} needed to finish your battle deck.`
-        : 'Deck Slot 1 is empty. Build it with your 8 cards to select it for battle.';
-
+    const state = ready ? 'Ready' : `${count}/${MATCH.deckSize}`;
     return `
       <section class="view menu-view" aria-labelledby="menu-title">
-        <div class="menu-grid">
-          <div class="hero-copy">
-            <div class="eyebrow"><span class="eyebrow-line"></span>DEMO ARENA · SOLO MATCH</div>
-            <h1 class="hero-title" id="menu-title">
-              <span class="hero-title-line">Enter the</span>
-              <span class="hero-title-accent">Gauntlet.</span>
-            </h1>
-            <p class="hero-lede">
-              Build your deck. Defend your towers. Break the enemy main tower before time runs out.
-            </p>
+        <div class="menu-head">
+          <h1 class="menu-title" id="menu-title">Kaiju <span>Gauntlet</span></h1>
+          <p class="menu-sub">Solo match · vs ${OPPONENT.shortName}</p>
+        </div>
 
-            <div class="deck-summary ${deckClass}">
-              <div class="deck-summary-top">
-                <span class="mini-label">YOUR BATTLE DECK</span>
-                <span class="status-pill ${ready ? 'is-ready' : count > 0 ? 'is-partial' : 'is-empty'}">${deckStatus}</span>
-              </div>
-              <div class="deck-summary-main">
-                <div class="deck-summary-info">
-                  <strong>${ready ? 'Demo Deck' : count > 0 ? 'Unfinished deck' : 'No deck selected'}</strong>
-                  <span>${deckCopy}</span>
-                </div>
-                <div class="deck-pips" aria-hidden="true">${this.deckPipsMarkup()}</div>
-              </div>
-              <div class="deck-summary-foot">
-                <button type="button" class="text-link" data-action="tab" data-tab="decks">
-                  ${count > 0 ? 'Edit deck' : 'Build deck'} ${icon('arrow-right')}
-                </button>
-                <span class="deck-summary-note">Deck Slot 1 is the only slot in the demo.</span>
-              </div>
-            </div>
+        <div class="menu-art">${arenaMapSvg()}</div>
 
-            <div class="start-row">
-              <button
-                type="button"
-                class="btn btn-primary btn-start"
-                data-action="start-battle"
-                ${ready ? '' : 'disabled aria-disabled="true"'}
-              >
-                <span class="btn-start-main">
-                  ${icon(ready ? 'play' : 'lock')}
-                  <span>Start Battle</span>
-                </span>
-                <span class="btn-start-meta">${ready ? `vs ${OPPONENT.shortName}` : 'Deck needed'}</span>
-              </button>
-              <p class="start-note">
-                ${
-                  ready
-                    ? `<strong>${OPPONENT.name}</strong> is waiting in the arena. Press Start Battle to go straight in.`
-                    : 'Finish Deck Slot 1 in <button type="button" class="inline-link" data-action="tab" data-tab="decks">Cards &amp; Decks</button> to unlock battle.'
-                }
-              </p>
-            </div>
+        <div class="battle-deck ${ready ? 'is-ready' : ''}">
+          <div class="battle-deck__row">
+            <span class="battle-deck__label">Battle Deck</span>
+            <span class="battle-deck__state">${state}</span>
           </div>
+          <div class="deck-pips" aria-hidden="true">${this.deckPipsMarkup()}</div>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="tab" data-tab="decks">
+            ${icon('cards')}
+            <span>${ready ? 'Edit Deck' : 'Build Deck'}</span>
+          </button>
+        </div>
 
-          <ul class="rules-strip" aria-label="Match rules">
-              <li>
-                <span class="rule-icon">${icon('clock')}</span>
-                <div>
-                  <strong>3:00 + 1:00 overtime</strong>
-                  <span>2× Energy at 2:00 remaining. 3× Energy in overtime.</span>
-                </div>
-              </li>
-              <li>
-                <span class="rule-icon">${icon('target')}</span>
-                <div>
-                  <strong>Two bridges. Three towers.</strong>
-                  <span>Units only cross at the bridges. Break a side tower to expose the main tower.</span>
-                </div>
-              </li>
-              <li>
-                <span class="rule-icon">${icon('trophy')}</span>
-                <div>
-                  <strong>Break the main tower to win.</strong>
-                  <span>If overtime ends, the side with the most tower damage wins.</span>
-                </div>
-              </li>
-          </ul>
+        <button
+          type="button"
+          class="btn btn-primary btn-start"
+          data-action="start-battle"
+          ${ready ? '' : 'disabled aria-disabled="true"'}
+        >
+          ${icon(ready ? 'play' : 'lock')}
+          <span>Start Battle</span>
+        </button>
 
-          <div class="hero-art">
-            <div class="hero-art__halo" aria-hidden="true"></div>
-            <div class="preview-frame">
-              ${arenaMapSvg()}
-              ${previewHudMarkup(OPPONENT.name)}
-            </div>
-            <div class="preview-caption">
-              <span class="preview-caption__dot"></span>
-              Blue towers are yours. Red towers belong to Vex.
-            </div>
-          </div>
+        <div class="rule-chips" aria-label="Match rules">
+          <span class="chip">${icon('clock')} 3:00 + 1:00</span>
+          <span class="chip">${icon('bolt')} 2× at 2:00</span>
+          <span class="chip">${icon('bolt')} 3× overtime</span>
+          <span class="chip">${icon('target')} Break main tower</span>
         </div>
       </section>
     `;
   }
 
   // ---------------------------------------------------------------------------
-  // Cards & Decks tab
+  // Deck tab
   // ---------------------------------------------------------------------------
 
   private decksViewMarkup(): string {
@@ -317,22 +216,15 @@ export class App {
     const inspected = getCard(this.state.inspectedCardId);
     return `
       <section class="view decks-view" aria-labelledby="decks-title">
-        <header class="page-head">
-          <div class="page-head__copy">
-            <div class="eyebrow"><span class="eyebrow-line"></span>COLLECTION · ALL CARDS LEVEL 1</div>
-            <h1 id="decks-title">Cards &amp; <span class="accent-text">Decks.</span></h1>
-            <p>Study every card. Add all eight to Deck Slot 1 — it is the only slot you can use in the demo, and it becomes your battle deck.</p>
-          </div>
-          <div class="page-head__meta">
-            <span class="meta-chip">${icon('cards')} 8 cards owned</span>
-            <span class="meta-chip meta-chip--soft">${icon('shield')} All cards level 1</span>
-          </div>
+        <header class="view-head">
+          <h1 id="decks-title">Deck Builder</h1>
+          <span class="count-badge" id="deck-count">${count}/${MATCH.deckSize}</span>
         </header>
 
-        <div class="deck-slots" role="group" aria-label="Deck slots">
+        <div class="slot-row" role="group" aria-label="Deck slots">
           <button
             type="button"
-            class="slot-card slot-main is-selected ${ready ? 'is-ready' : ''}"
+            class="slot-tile slot-tile--main ${ready ? 'is-ready' : ''}"
             id="slot-main"
             data-action="focus-builder"
             aria-pressed="true"
@@ -343,43 +235,30 @@ export class App {
           ${[2, 3, 4].map((slot) => this.lockedSlotMarkup(slot)).join('')}
         </div>
 
-        <div class="builder-grid" id="builder">
-          <div class="builder-left">
-            <section class="panel deck-panel" id="deck-panel" tabindex="-1" aria-labelledby="deck-panel-title">
-              <div class="panel-head">
-                <div>
-                  <h2 id="deck-panel-title">Battle deck</h2>
-                  <p>Deck Slot 1 · <span id="deck-helper">${this.deckHelperText()}</span></p>
-                </div>
-                <div class="panel-head-actions">
-                  <span class="count-badge" id="deck-count">${count} / ${MATCH.deckSize}</span>
-                  <button type="button" class="text-btn" data-action="clear-deck" ${count === 0 ? 'disabled' : ''}>
-                    ${icon('trash')} Clear
-                  </button>
-                </div>
-              </div>
-              <div class="deck-grid" id="deck-grid">${this.deckGridMarkup()}</div>
-              <p class="panel-footnote">Click a card in this deck to remove it. Changes save automatically.</p>
-            </section>
-
-            <section class="panel collection-panel" aria-labelledby="collection-title">
-              <div class="panel-head">
-                <div>
-                  <h2 id="collection-title">Your cards</h2>
-                  <p>Click a card to add or remove it. Hover or focus to inspect its stats.</p>
-                </div>
-                <span class="count-badge" id="collection-count">${count} in deck</span>
-              </div>
-              <div class="collection-grid">
-                ${CARDS.map((card) => this.collectionItemMarkup(card)).join('')}
-              </div>
-            </section>
+        <section class="panel" id="deck-panel" tabindex="-1" aria-labelledby="deck-panel-title">
+          <div class="panel-head">
+            <h2 id="deck-panel-title">Deck Slot 1</h2>
+            <button type="button" class="btn-ghost btn-sm" data-action="clear-deck" ${count === 0 ? 'disabled' : ''}>
+              ${icon('trash')}
+              <span>Clear</span>
+            </button>
           </div>
+          <div class="deck-grid" id="deck-grid">${this.deckGridMarkup()}</div>
+        </section>
 
-          <aside class="panel inspector" id="inspector" style="--card-color:${inspected.color}" aria-label="Card details" aria-live="polite">
-            ${this.inspectorMarkup(inspected)}
-          </aside>
-        </div>
+        <section class="panel" aria-labelledby="cards-title">
+          <div class="panel-head">
+            <h2 id="cards-title">Cards</h2>
+            <span class="panel-note">Tap to add or remove</span>
+          </div>
+          <div class="collection-grid">
+            ${CARDS.map((card) => this.collectionItemMarkup(card)).join('')}
+          </div>
+        </section>
+
+        <aside class="inspector" id="inspector" style="--card-color:${inspected.color};--card-ink:${inspected.ink}" aria-label="Card details" aria-live="polite">
+          ${this.inspectorMarkup(inspected)}
+        </aside>
       </section>
     `;
   }
@@ -387,43 +266,23 @@ export class App {
   private slot1AriaLabel(): string {
     const count = this.state.slot1.length;
     if (this.isDeckReady()) {
-      return 'Deck Slot 1, Demo Deck, 8 of 8 cards, selected for battle. Go to the deck builder.';
+      return 'Deck Slot 1, 8 of 8 cards, ready for battle. Go to the deck.';
     }
     if (count === 0) {
-      return 'Deck Slot 1, empty slot with 0 of 8 cards. Go to the deck builder.';
+      return 'Deck Slot 1, empty, 0 of 8 cards. Go to the deck.';
     }
-    return `Deck Slot 1, Demo Deck, ${count} of 8 cards, in progress. Go to the deck builder.`;
+    return `Deck Slot 1, ${count} of 8 cards. Go to the deck.`;
   }
 
   private slotMainInnerMarkup(): string {
     const count = this.state.slot1.length;
     const ready = this.isDeckReady();
-    const status = ready
-      ? `${icon('check')} SELECTED`
-      : count > 0
-        ? `${count} / ${MATCH.deckSize}`
-        : 'EMPTY';
-    const title = ready ? 'Battle ready' : count > 0 ? 'Deck in progress' : 'Empty deck';
-    const sub = ready
-      ? 'Selected for battle'
-      : count > 0
-        ? `${MATCH.deckSize - count} card${MATCH.deckSize - count === 1 ? '' : 's'} to go`
-        : 'Add all 8 cards below';
     return `
-      <span class="slot-top">
-        <span class="slot-label">SLOT 1 · DEMO DECK</span>
-        <span class="slot-status ${ready ? 'is-ready' : ''}">${status}</span>
+      <span class="slot-tile__top">
+        <span>Slot 1</span>
+        <span class="slot-tile__state">${ready ? icon('check') : `${count}/${MATCH.deckSize}`}</span>
       </span>
-      <span class="slot-main-body">
-        <span class="slot-main-copy">
-          <strong class="slot-title">${title}</strong>
-          <span class="slot-sub">${sub}</span>
-        </span>
-        <span class="slot-pips" aria-hidden="true">${this.deckPipsMarkup()}</span>
-      </span>
-      <span class="slot-progress" aria-hidden="true">
-        <span style="width:${(count / MATCH.deckSize) * 100}%"></span>
-      </span>
+      <span class="slot-pips" aria-hidden="true">${this.deckPipsMarkup()}</span>
     `;
   }
 
@@ -431,33 +290,18 @@ export class App {
     return `
       <button
         type="button"
-        class="slot-card slot-card--locked"
+        class="slot-tile slot-tile--locked"
         data-action="locked-slot"
         data-slot="${slot}"
-        aria-label="Deck Slot ${slot}, locked in the demo. Open details."
+        aria-label="Slot ${slot}, locked."
       >
-        <span class="slot-top">
-          <span class="slot-label">SLOT ${slot}</span>
-          <span class="slot-lock">${icon('lock')}</span>
+        <span class="slot-tile__top">
+          <span>Slot ${slot}</span>
+          ${icon('lock')}
         </span>
-        <span class="locked-body">
-          <span class="locked-icon">${icon('lock')}</span>
-          <span class="locked-copy">
-            <strong>Locked</strong>
-            <small>Not available in demo</small>
-          </span>
-        </span>
+        <span class="slot-tile__locked">Locked</span>
       </button>
     `;
-  }
-
-  private deckHelperText(): string {
-    const count = this.state.slot1.length;
-    if (count === 0) return 'Empty — add all 8 cards to select it for battle.';
-    if (count < MATCH.deckSize) {
-      return `${count} of ${MATCH.deckSize} added — add ${MATCH.deckSize - count} more to complete it.`;
-    }
-    return 'Complete — selected for battle.';
   }
 
   private deckGridMarkup(): string {
@@ -480,12 +324,11 @@ export class App {
           data-card-id="${card.id}"
           data-inspect-id="${card.id}"
           style="--card-color:${card.color};--card-ink:${card.ink}"
-          aria-label="Remove ${card.name} from deck"
-          title="Click to remove ${card.name}"
+          aria-label="Remove ${card.name} from the deck"
         >
-          <span class="game-card__name">${card.name}</span>
-          <span class="game-card__cost" aria-hidden="true">${card.cost}</span>
           <span class="deck-card__remove" aria-hidden="true">${icon('close')}</span>
+          <span class="game-card__cost" aria-hidden="true">${card.cost}</span>
+          <span class="game-card__name">${card.name}</span>
         </button>`,
       );
     }
@@ -505,48 +348,33 @@ export class App {
         data-card-id="${card.id}"
         data-inspect-id="${card.id}"
         aria-pressed="${inDeck}"
-        aria-label="${action} ${card.name} ${preposition} your deck. ${CARD_TYPE_LABEL[card.type]}, costs ${card.cost} Energy."
+        aria-label="${action} ${card.name} ${preposition} the deck. ${CARD_TYPE_LABEL[card.type]}, costs ${card.cost} Energy."
       >
         <span class="game-card collection-card" style="--card-color:${card.color};--card-ink:${card.ink}" aria-hidden="true">
-          <span class="game-card__name">${card.name}</span>
+          <span class="collection-badge">${icon('check')}</span>
           <span class="game-card__cost">${card.cost}</span>
+          <span class="game-card__name">${card.name}</span>
         </span>
-        <span class="collection-badge" aria-hidden="true">${icon('check')}</span>
       </button>
     `;
   }
 
   private inspectorMarkup(card: CardDefinition): string {
     const stats = getCardStatLines(card)
-      .map(
-        (line) =>
-          `<div class="stat-cell"><dt>${line.label}</dt><dd>${line.value}</dd></div>`,
-      )
+      .map((line) => `<div class="stat-cell"><dt>${line.label}</dt><dd>${line.value}</dd></div>`)
       .join('');
     return `
-      <span class="inspector-accent" style="--card-color:${card.color}" aria-hidden="true"></span>
       <div class="inspector-head">
-        <span class="mini-label">CARD DETAILS</span>
-        <span class="type-pill type-pill--${card.type}" style="--card-color:${card.color}">
+        <span class="type-pill">
           <i aria-hidden="true"></i>${CARD_TYPE_LABEL[card.type]}
         </span>
-      </div>
-      <div class="inspector-title-row">
         <h2 id="inspector-name">${card.name}</h2>
-        <span class="inspector-cost" aria-label="Costs ${card.cost} Energy">
-          <small>COST</small>
-          <strong>${card.cost}</strong>
-        </span>
+        <span class="inspector-cost" aria-label="Costs ${card.cost} Energy">${card.cost}</span>
       </div>
-      <p class="inspector-sub">${CARD_TYPE_LABEL[card.type]} · ${CARD_TYPE_HINT[card.type]}</p>
       <p class="inspector-desc">${card.description}</p>
       <dl class="stats-grid">
         ${stats}
       </dl>
-      <p class="inspector-note">
-        <span class="color-dot" style="background:${card.color}"></span>
-        Each card keeps this color in your deck and on the battlefield.
-      </p>
     `;
   }
 
@@ -590,7 +418,7 @@ export class App {
         break;
       }
       case 'focus-builder': {
-        this.focusBuilder(false);
+        this.focusBuilder();
         break;
       }
       case 'locked-slot': {
@@ -608,7 +436,7 @@ export class App {
       }
       case 'use-slot-1': {
         this.closeModal();
-        this.focusBuilder(true);
+        this.focusBuilder();
         break;
       }
       default:
@@ -637,7 +465,7 @@ export class App {
   }
 
   private focusActiveTab(): void {
-    const tab = this.root.querySelector<HTMLElement>('.nav-tab.is-active');
+    const tab = this.root.querySelector<HTMLElement>('.tab.is-active');
     tab?.focus({ preventScroll: true });
   }
 
@@ -650,18 +478,14 @@ export class App {
     });
   }
 
-  private focusBuilder(fromModal: boolean): void {
-    const scrollAndFocus = (): void => {
-      const panel = this.root.querySelector<HTMLElement>('#deck-panel');
-      if (!panel) return;
-      panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      panel.focus({ preventScroll: true });
-      panel.classList.remove('is-flashing');
-      void panel.offsetWidth;
-      panel.classList.add('is-flashing');
-    };
-    if (fromModal) window.requestAnimationFrame(scrollAndFocus);
-    else scrollAndFocus();
+  private focusBuilder(): void {
+    const panel = this.root.querySelector<HTMLElement>('#deck-panel');
+    if (!panel) return;
+    panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    panel.focus({ preventScroll: true });
+    panel.classList.remove('is-flashing');
+    void panel.offsetWidth;
+    panel.classList.add('is-flashing');
   }
 
   private inspectCard(id: CardId): void {
@@ -679,10 +503,6 @@ export class App {
     if (existing >= 0) {
       slot.splice(existing, 1);
     } else {
-      if (slot.length >= MATCH.deckSize) {
-        this.showShellToast('Deck Slot 1 is full. Remove a card first.');
-        return;
-      }
       slot.push(id);
     }
 
@@ -693,9 +513,9 @@ export class App {
 
     const ready = this.isDeckReady();
     if (ready && !wasReady) {
-      this.showShellToast('Deck ready — Deck Slot 1 is selected for battle.');
+      this.showShellToast('Deck ready.');
     } else if (!ready && wasReady) {
-      this.showShellToast('Deck incomplete — add all 8 cards to unlock battle again.');
+      this.showShellToast(`Deck needs ${MATCH.deckSize} cards.`);
     }
   }
 
@@ -728,7 +548,7 @@ export class App {
       button.setAttribute('aria-pressed', String(inDeck));
       button.setAttribute(
         'aria-label',
-        `${inDeck ? 'Remove' : 'Add'} ${card.name} ${inDeck ? 'from' : 'to'} your deck. ${CARD_TYPE_LABEL[card.type]}, costs ${card.cost} Energy.`,
+        `${inDeck ? 'Remove' : 'Add'} ${card.name} ${inDeck ? 'from' : 'to'} the deck. ${CARD_TYPE_LABEL[card.type]}, costs ${card.cost} Energy.`,
       );
     });
 
@@ -736,22 +556,16 @@ export class App {
     if (deckGrid) deckGrid.innerHTML = this.deckGridMarkup();
 
     const deckCount = this.root.querySelector<HTMLElement>('#deck-count');
-    if (deckCount) deckCount.textContent = `${count} / ${MATCH.deckSize}`;
-
-    const helper = this.root.querySelector<HTMLElement>('#deck-helper');
-    if (helper) helper.textContent = this.deckHelperText();
+    if (deckCount) deckCount.textContent = `${count}/${MATCH.deckSize}`;
 
     const clearButton = this.root.querySelector<HTMLButtonElement>('[data-action="clear-deck"]');
     if (clearButton) clearButton.disabled = count === 0;
 
-    const collectionCount = this.root.querySelector<HTMLElement>('#collection-count');
-    if (collectionCount) collectionCount.textContent = `${count} in deck`;
-
-    const navSub = this.root.querySelector<HTMLElement>('[data-nav-sub="decks"]');
-    if (navSub) navSub.textContent = ready ? `Deck ready · ${MATCH.deckSize} / ${MATCH.deckSize}` : `Deck ${count} / ${MATCH.deckSize}`;
-
-    const navDot = this.root.querySelector<HTMLElement>('[data-nav-dot="decks"]');
-    if (navDot) navDot.classList.toggle('is-ready', ready);
+    const tabCount = this.root.querySelector<HTMLElement>('[data-tab-count]');
+    if (tabCount) {
+      tabCount.textContent = `${count}/${MATCH.deckSize}`;
+      tabCount.classList.toggle('is-ready', ready);
+    }
 
     this.refreshInspector();
     this.refreshInspectHighlights();
@@ -762,6 +576,7 @@ export class App {
     if (!inspector) return;
     const card = getCard(this.state.inspectedCardId);
     inspector.style.setProperty('--card-color', card.color);
+    inspector.style.setProperty('--card-ink', card.ink);
     inspector.innerHTML = this.inspectorMarkup(card);
   }
 
@@ -786,19 +601,14 @@ export class App {
     layer.innerHTML = `
       <div class="modal-backdrop" data-action="modal-backdrop">
         <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-body">
-          <button type="button" class="modal-close" data-action="modal-close" aria-label="Close dialog">
+          <button type="button" class="modal-close" data-action="modal-close" aria-label="Close">
             ${icon('close')}
           </button>
           <span class="modal-icon" aria-hidden="true">${icon('lock')}</span>
-          <span class="modal-kicker">DEMO LIMIT</span>
-          <h2 id="modal-title">Deck Slot ${slot} is locked</h2>
-          <p id="modal-body">
-            Deck Slots 2–4 cannot be used in the demo. Deck Slot 1 is the only slot you can use,
-            and it is the slot selected for your battle deck. Add all 8 cards there to unlock the arena.
-          </p>
+          <h2 id="modal-title">Slot ${slot} is locked</h2>
+          <p id="modal-body">The demo uses Slot 1 only.</p>
           <button type="button" class="btn btn-primary modal-action" data-action="use-slot-1">
-            <span>Go to Deck Slot 1</span>
-            ${icon('arrow-right')}
+            <span>Go to Slot 1</span>
           </button>
         </div>
       </div>
@@ -867,7 +677,7 @@ export class App {
     this.shellToastTimer = window.setTimeout(() => {
       toast.classList.remove('is-visible');
       this.shellToastTimer = null;
-    }, 2600);
+    }, 2200);
   }
 
   // ---------------------------------------------------------------------------
@@ -889,7 +699,7 @@ export class App {
 
   private startBattle(): void {
     if (!this.isDeckReady()) {
-      this.showShellToast('Select a complete deck before you start a battle.');
+      this.showShellToast('Deck needs 8 cards.');
       return;
     }
     this.createBattle([...this.state.slot1]);

@@ -1,5 +1,3 @@
-import { icon } from './icons';
-
 interface PreviewTowerPalette {
   baseDark: string;
   baseTop: string;
@@ -230,28 +228,5 @@ export function arenaMapSvg(): string {
 
     <rect x="0" y="438" width="520" height="62" fill="url(#${id('footer')})"/>
   </svg>
-  `;
-}
-
-export function previewHudMarkup(opponentName: string): string {
-  return `
-    <div class="preview-hud">
-      <div class="preview-opponent">
-        <span class="preview-opponent__sigil">${icon('claw')}</span>
-        <span class="preview-opponent__copy">
-          <small>OPPONENT</small>
-          <strong>${opponentName}</strong>
-        </span>
-      </div>
-      <div class="preview-timer">
-        <small>REGULAR TIME</small>
-        <strong>3:00</strong>
-      </div>
-    </div>
-    <div class="preview-footer">
-      <span><i class="legend-dot legend-dot--you"></i>Your towers</span>
-      <span><i class="legend-dot legend-dot--foe"></i>${opponentName.split(',')[0]}'s towers</span>
-      <span class="preview-footer__hint">${icon('bolt')} 10 Energy · 4 cards in hand</span>
-    </div>
   `;
 }
