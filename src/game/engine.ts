@@ -20,10 +20,17 @@ import {
   canPlaceCardAt,
   clamp,
   distance,
+  distanceToSquare,
+  firstReachOnRoute,
+  marchRoute,
   nextWaypoint,
+  projectOnRoute,
+  routeLength,
+  routePointAt,
   toPlayableGround,
   type Bridge,
   type DeploymentOpenings,
+  type LaneSide,
 } from './pathing';
 import { createRng, randomSeed, shuffleCopy, type Rng } from './rng';
 import { BattleBot } from './bot';
@@ -40,7 +47,10 @@ export interface UnitEntity {
   kind: EntityKind;
   x: number;
   y: number;
+  /** Body radius in pixels. */
   radius: number;
+  /** Body mass: in a collision the lighter body moves more. */
+  mass: number;
   health: number;
   maxHealth: number;
   damage: number;
@@ -53,7 +63,8 @@ export interface UnitEntity {
   lane: 'left' | 'right';
   buildingOnly: boolean;
   isBuilding: boolean;
-  tauntRadius: number;
+  /** Target range in pixels: a building pulls enemy units inside this range; 0 for units. */
+  targetRange: number;
   lifetime: number | null;
   maxLifetime: number | null;
   targetId: string | null;
@@ -180,7 +191,6 @@ export type BattleEvent =
     }
   | { type: 'tower-destroyed'; team: Team; towerId: string; slot: TowerSlot; x: number; y: number }
   | { type: 'main-exposed'; team: Team; towerId: string; x: number; y: number }
-  | { type: 'shield-blocked'; team: Team; towerId: string; x: number; y: number }
   | {
       type: 'spell-cast';
       kind: 'meteor' | 'rift';
@@ -337,6 +347,15 @@ export class MatchEngine {
     return tower.slot !== 'main' || this.isMainExposed(tower.team);
   }
 
+  /**
+   * A tower shoots when it is a side tower, or when its main tower is exposed
+   * or has taken damage from any source.
+   */
+  isTowerAwake(tower: TowerEntity): boolean {
+    if (tower.slot !== 'main') return true;
+    return this.isMainExposed(tower.team) || tower.health < tower.maxHealth;
+  }
+
   towersStanding(team: Team): number {
     return this.towers.filter((tower) => tower.team === team && tower.health > 0).length;
   }
@@ -411,7 +430,7 @@ export class MatchEngine {
     if (!Number.isFinite(x) || !Number.isFinite(y)) {
       return { ok: false, reason: 'invalid-placement' };
     }
-    if (!canPlaceCardAt(card, team, x, y, this.deploymentOpenings(team))) {
+    if (!this.canPlaceCard(card, team, x, y)) {
       return { ok: false, reason: 'invalid-placement' };
     }
 
@@ -470,6 +489,33 @@ export class MatchEngine {
     return { ok: true, card };
   }
 
+  /** Body radius of a card footprint: radius for units and buildings, null for spells. */
+  private cardBodyRadius(card: CardDefinition): number | null {
+    if (card.building) return card.building.radius;
+    if (card.unit) return card.unit.radius;
+    return null;
+  }
+
+  /**
+   * True when a card may be placed at (x, y) for a team: the normal half and
+   * open-side rule, plus the body of the card must stay clear of tower bodies
+   * and standing buildings.
+   */
+  canPlaceCard(card: CardDefinition, team: Team, x: number, y: number): boolean {
+    if (!canPlaceCardAt(card, team, x, y, this.deploymentOpenings(team))) return false;
+    const body = this.cardBodyRadius(card);
+    if (body === null) return true; // spells have no body
+    for (const tower of this.towers) {
+      if (tower.health <= 0) continue;
+      if (distanceToSquare(x, y, tower.x, tower.y, tower.radius) < body) return false;
+    }
+    for (const unit of this.units) {
+      if (!unit.isBuilding || unit.health <= 0) continue;
+      if (distance(x, y, unit.x, unit.y) < body + unit.radius) return false;
+    }
+    return true;
+  }
+
   /**
    * Cycle rule: the hand plus the hidden cycle always hold all 8 cards (4 + 4).
    * A played card goes to the back of the cycle; the front card enters the hand.
@@ -499,11 +545,12 @@ export class MatchEngine {
       hitSpeed: cfg.hitSpeed,
       range: cfg.range,
       speed: cfg.speed,
+      mass: cfg.mass,
       aggroRange: cfg.aggroRange,
       lane: x < ARENA.width / 2 ? 'left' : 'right',
       buildingOnly: cfg.targets === 'buildingsAndTowers',
       isBuilding: false,
-      tauntRadius: 0,
+      targetRange: 0,
       lifetime: null,
       maxLifetime: null,
       targetId: null,
@@ -541,6 +588,7 @@ export class MatchEngine {
       x,
       y,
       radius: cfg.radius,
+      mass: 60,
       health: cfg.health,
       maxHealth: cfg.health,
       damage: 0,
@@ -551,7 +599,7 @@ export class MatchEngine {
       lane: x < ARENA.width / 2 ? 'left' : 'right',
       buildingOnly: true,
       isBuilding: true,
-      tauntRadius: cfg.tauntRadius,
+      targetRange: cfg.targetRange,
       lifetime: cfg.lifetime,
       maxLifetime: cfg.lifetime,
       targetId: null,
@@ -695,16 +743,14 @@ export class MatchEngine {
     const reach = (x: number, y: number, radius: number) =>
       distance(spell.x, spell.y, x, y) <= spell.radius + radius * 0.55;
 
-    // Snapshot valid tower targets before any damage, so one spell cannot
-    // break a side tower and the still-shielded main tower at the same moment.
-    const towersInReach = this.towers.filter(
+    // Spells can hit every enemy tower in the blast, including a main tower
+    // whose side towers still stand. A damaged main tower wakes up.
+    const hitTowers = this.towers.filter(
       (tower) =>
         tower.team !== spell.team &&
         tower.health > 0 &&
-        reach(tower.x, tower.y, tower.radius),
+        distanceToSquare(spell.x, spell.y, tower.x, tower.y, tower.radius) <= spell.radius,
     );
-    const hitTowers = towersInReach.filter((tower) => this.isTowerTargetable(tower));
-    const shieldedTowers = towersInReach.filter((tower) => !this.isTowerTargetable(tower));
     const hitUnits = this.units.filter(
       (unit) =>
         unit.team !== spell.team &&
@@ -723,16 +769,6 @@ export class MatchEngine {
       hitUnits: hitUnits.length,
       hitTowers: hitTowers.length,
     });
-
-    for (const tower of shieldedTowers) {
-      this.emit({
-        type: 'shield-blocked',
-        team: tower.team,
-        towerId: tower.id,
-        x: tower.x,
-        y: tower.y,
-      });
-    }
 
     for (const unit of hitUnits) {
       this.damageUnit(unit, spell.damage, 'spell');
@@ -805,27 +841,47 @@ export class MatchEngine {
       // Keep the first target the unit saw until it dies or leaves sight range.
       let target = this.resolveTarget(unit.targetId);
       if (target && !this.targetStillInSight(unit, target)) target = null;
+      // A Decoy Totem inside its target range changes the unit's target,
+      // even when the unit already locked onto something else.
+      const pull = this.totemInRange(unit);
+      if (pull && (!target || target.refId !== `u:${pull.id}`)) {
+        target = this.unitTarget(pull);
+        unit.targetId = target.refId;
+      }
       if (!target) {
         target = this.chooseTarget(unit);
         unit.targetId = target ? target.refId : null;
       }
       if (!target) {
-        // Nothing in sight: march up the unit's lane toward the next tower.
-        const march = this.marchGoal(unit);
-        if (!march) {
+        // Nothing in sight: march along the lane road toward the next tower.
+        const goal = this.marchTower(unit);
+        if (!goal) {
           unit.moving = false;
           continue;
         }
-        this.moveUnitToward(unit, march.x, march.y, h, march.bridge);
+        this.marchAlongRoute(unit, goal, h);
         continue;
       }
 
       const dx = target.x - unit.x;
       const dy = target.y - unit.y;
       const dist = Math.hypot(dx, dy);
-      const edgeDistance = Math.max(0, dist - target.radius);
+      // Gap between the two bodies (0 when the bodies touch).
+      const gap =
+        target.kind === 'tower'
+          ? Math.max(
+              0,
+              distanceToSquare(
+                unit.x,
+                unit.y,
+                target.x,
+                target.y,
+                target.radius,
+              ) - unit.radius,
+            )
+          : Math.max(0, dist - target.radius - unit.radius);
 
-      if (edgeDistance <= unit.range + 0.5) {
+      if (gap <= unit.range + 0.5) {
         unit.moving = false;
         if (dist > 0.001) {
           unit.facingX = dx / dist;
@@ -857,6 +913,8 @@ export class MatchEngine {
 
       this.moveUnitToward(unit, target.x, target.y, h);
     }
+
+    this.resolveBodies();
   }
 
   /** Moves a unit toward a point, routing around the river. */
@@ -881,8 +939,16 @@ export class MatchEngine {
     unit.facingX = wx / wlen;
     unit.facingY = wy / wlen;
     unit.moving = true;
-
     // Keep a ground unit from ever sliding into the river outside a bridge.
+    this.keepOnGround(unit);
+  }
+
+  /**
+   * Keeps a ground body inside the arena and off the water outside a bridge.
+   */
+  private keepOnGround(unit: UnitEntity): void {
+    unit.x = clamp(unit.x, ARENA.bounds.left, ARENA.bounds.right);
+    unit.y = clamp(unit.y, ARENA.bounds.top, ARENA.bounds.bottom);
     if (
       arenaHalfAt(unit.y) === 'water' &&
       !ARENA.bridges.some((bridge) => Math.abs(unit.x - bridge.x) <= ARENA.bridgeHalfWidth)
@@ -894,14 +960,92 @@ export class MatchEngine {
     }
   }
 
+  /** Pushes a body out of a square tower footprint. Towers never move. */
+  private pushOutOfSquare(unit: UnitEntity, cx: number, cy: number, half: number): void {
+    const minX = cx - half;
+    const maxX = cx + half;
+    const minY = cy - half;
+    const maxY = cy + half;
+    const nearX = clamp(unit.x, minX, maxX);
+    const nearY = clamp(unit.y, minY, maxY);
+    const dx = unit.x - nearX;
+    const dy = unit.y - nearY;
+    const dist = Math.hypot(dx, dy);
+    if (dist >= unit.radius) return;
+    if (dist > 1e-6) {
+      const push = unit.radius - dist;
+      unit.x += (dx / dist) * push;
+      unit.y += (dy / dist) * push;
+      return;
+    }
+    // Center is inside the footprint: leave through the nearest edge.
+    const left = unit.x - minX;
+    const right = maxX - unit.x;
+    const top = unit.y - minY;
+    const bottom = maxY - unit.y;
+    const min = Math.min(left, right, top, bottom);
+    if (min === left) unit.x = minX - unit.radius;
+    else if (min === right) unit.x = maxX + unit.radius;
+    else if (min === top) unit.y = minY - unit.radius;
+    else unit.y = maxY + unit.radius;
+  }
+
+  /**
+   * Body collisions: units and buildings are solid circles with mass. A heavy
+   * body (Shellback Brute) pushes lighter bodies out of its way, so it can
+   * push through a choke point such as a bridge. Tower footprints are solid
+   * and immovable, so nothing can be pushed into a tower or a building.
+   */
+  private resolveBodies(): void {
+    const bodies = this.units.filter((unit) => unit.health > 0);
+    if (bodies.length === 0) return;
+
+    for (let pass = 0; pass < 2; pass += 1) {
+      for (let i = 0; i < bodies.length; i += 1) {
+        const a = bodies[i];
+        for (let j = i + 1; j < bodies.length; j += 1) {
+          const b = bodies[j];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const minDist = a.radius + b.radius;
+          let dist = Math.hypot(dx, dy);
+          if (dist >= minDist) continue;
+          let nx = dx;
+          let ny = dy;
+          if (dist < 1e-6) {
+            nx = a.id < b.id ? 1 : -1;
+            ny = 0.01;
+            dist = Math.hypot(nx, ny);
+          }
+          nx /= dist;
+          ny /= dist;
+          const overlap = minDist - dist;
+          const total = a.mass + b.mass;
+          const aShare = b.mass / total;
+          const bShare = a.mass / total;
+          a.x -= nx * overlap * aShare;
+          a.y -= ny * overlap * aShare;
+          b.x += nx * overlap * bShare;
+          b.y += ny * overlap * bShare;
+        }
+      }
+      for (const body of bodies) {
+        for (const tower of this.towers) {
+          if (tower.health <= 0) continue;
+          this.pushOutOfSquare(body, tower.x, tower.y, tower.radius);
+        }
+        this.keepOnGround(body);
+      }
+    }
+  }
+
   /** A unit target is dropped when it leaves the unit's sight range; towers stay locked. */
   private targetStillInSight(unit: UnitEntity, target: ResolvedTarget): boolean {
     if (target.kind === 'tower') return true;
-    return distance(unit.x, unit.y, target.x, target.y) <= unit.aggroRange;
-  }
-
-  private laneBridge(unit: UnitEntity): Bridge {
-    return ARENA.bridges.find((bridge) => bridge.id === unit.lane) ?? ARENA.bridges[0];
+    const other = target.entity as UnitEntity;
+    // A Decoy Totem holds a unit until the unit leaves the totem's target range.
+    const reach = other.kind === 'totem' ? Math.max(unit.aggroRange, other.targetRange) : unit.aggroRange;
+    return distance(unit.x, unit.y, target.x, target.y) <= reach;
   }
 
   /**
@@ -909,7 +1053,7 @@ export class MatchEngine {
    * then the main tower or the last tower still open. The march keeps the lane
    * bridge so the unit stays on the side of the map it was placed on.
    */
-  private marchGoal(unit: UnitEntity): { x: number; y: number; bridge?: Bridge } | null {
+  private marchTower(unit: UnitEntity): TowerEntity | null {
     const enemyTeam = otherTeam(unit.team);
     const towers = this.towers.filter(
       (tower) => tower.team === enemyTeam && this.isTowerTargetable(tower),
@@ -917,10 +1061,77 @@ export class MatchEngine {
     if (towers.length === 0) return null;
     const sameLane = towers.find((tower) => tower.slot === unit.lane);
     const main = towers.find((tower) => tower.slot === 'main');
-    const pick = sameLane ?? main ?? towers[0];
-    const bridge =
-      pick.slot === 'main' || pick.slot === unit.lane ? this.laneBridge(unit) : undefined;
-    return { x: pick.x, y: pick.y, bridge };
+    return sameLane ?? main ?? towers[0];
+  }
+
+  /**
+   * Moves a marching unit along the lane road: 90 degree turns where the tower
+   * centers line up, wrapping around the standing side towers. A destroyed
+   * side tower removes its wrap-around, so units shortcut through that spot
+   * only after the tower falls.
+   */
+  private marchAlongRoute(unit: UnitEntity, goal: TowerEntity, h: number): void {
+    const enemyTeam = otherTeam(unit.team);
+    const ownSide = this.towers.find(
+      (tower) => tower.team === unit.team && tower.slot === unit.lane,
+    );
+    const enemySide = this.towers.find(
+      (tower) => tower.team === enemyTeam && tower.slot === unit.lane,
+    );
+    const route = marchRoute(
+      unit.team,
+      unit.lane as LaneSide,
+      ownSide ? ownSide.health > 0 : false,
+      enemySide ? enemySide.health > 0 : false,
+    );
+    const total = routeLength(route);
+    const sUnit = projectOnRoute(route, unit.x, unit.y);
+
+    // The route ends at the enemy main tower. For a side tower goal, stop at
+    // the first point on the road that reaches the tower's neighborhood.
+    let sGoal = total;
+    if (goal.slot !== 'main') {
+      const reach = firstReachOnRoute(route, goal.x, goal.y, goal.radius + ARENA.tile);
+      if (reach !== null) sGoal = reach;
+    }
+
+    let targetX: number;
+    let targetY: number;
+    if (sUnit >= sGoal - 1) {
+      // At the end of the road (or already past it): go straight for the tower.
+      targetX = goal.x;
+      targetY = goal.y;
+    } else {
+      // Head for the next corner of the road (or the goal point when it comes
+      // first), so every turn is a clean 90 degree turn at the road vertex.
+      let nextVertexS = total;
+      let acc = 0;
+      for (let i = 1; i < route.length; i += 1) {
+        acc += distance(route[i - 1].x, route[i - 1].y, route[i].x, route[i].y);
+        if (acc > sUnit + 0.5) {
+          nextVertexS = acc;
+          break;
+        }
+      }
+      const point = routePointAt(route, Math.min(nextVertexS, sGoal));
+      targetX = point.x;
+      targetY = point.y;
+    }
+
+    const dx = targetX - unit.x;
+    const dy = targetY - unit.y;
+    const len = Math.hypot(dx, dy);
+    if (len <= 1e-6) {
+      unit.moving = false;
+      return;
+    }
+    const stepLength = Math.min(len, unit.speed * h);
+    unit.x += (dx / len) * stepLength;
+    unit.y += (dy / len) * stepLength;
+    unit.facingX = dx / len;
+    unit.facingY = dy / len;
+    unit.moving = true;
+    this.keepOnGround(unit);
   }
 
   private resolveTarget(refId: string | null): ResolvedTarget | null {
@@ -954,6 +1165,25 @@ export class MatchEngine {
     return null;
   }
 
+  /** Nearest enemy Decoy Totem whose target range covers this unit, or null. */
+  private totemInRange(unit: UnitEntity): UnitEntity | null {
+    const enemyTeam = otherTeam(unit.team);
+    let best: UnitEntity | null = null;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const candidate of this.units) {
+      if (candidate.team !== enemyTeam || candidate.health <= 0 || candidate.kind !== 'totem') {
+        continue;
+      }
+      const d = distance(unit.x, unit.y, candidate.x, candidate.y);
+      if (d > candidate.targetRange) continue;
+      if (d < bestDistance) {
+        best = candidate;
+        bestDistance = d;
+      }
+    }
+    return best;
+  }
+
   /** Picks the first thing this unit sees inside its sight range (5.5 tiles from its center). */
   private chooseTarget(unit: UnitEntity): ResolvedTarget | null {
     const enemyTeam = otherTeam(unit.team);
@@ -966,15 +1196,16 @@ export class MatchEngine {
 
     let bestUnit: UnitEntity | null = null;
     let bestUnitDistance = Number.POSITIVE_INFINITY;
+    // A Decoy Totem pulls any enemy unit onto itself from its target range,
+    // even when that range reaches past the unit's sight range.
+    const bestTotem = this.totemInRange(unit);
+    if (bestTotem) return this.unitTarget(bestTotem);
+
     for (const candidate of enemies) {
+      if (candidate.kind === 'totem') continue;
+      if (unit.buildingOnly) continue; // Brutes only see buildings.
       const d = distance(unit.x, unit.y, candidate.x, candidate.y);
       if (d > unit.aggroRange) continue;
-      if (unit.buildingOnly) {
-        // Brutes only see buildings.
-        if (candidate.kind !== 'totem') continue;
-      } else if (candidate.kind === 'totem' && d > Math.min(candidate.tauntRadius, unit.aggroRange)) {
-        continue;
-      }
       if (d < bestUnitDistance) {
         bestUnit = candidate;
         bestUnitDistance = d;
@@ -1029,7 +1260,7 @@ export class MatchEngine {
       tower.hitFlash = Math.max(0, tower.hitFlash - h);
       tower.attackFlash = Math.max(0, tower.attackFlash - h);
       if (tower.attackCooldown > 0) tower.attackCooldown -= h;
-      if (tower.health <= 0) continue;
+      if (tower.health <= 0 || !this.isTowerAwake(tower)) continue;
 
       let nearestUnit: UnitEntity | null = null;
       let nearestUnitDistance = Number.POSITIVE_INFINITY;
@@ -1095,18 +1326,6 @@ export class MatchEngine {
 
   private damageTower(tower: TowerEntity, amount: number, source: 'unit' | 'spell'): number {
     if (tower.health <= 0 || amount <= 0) return 0;
-
-    if (tower.slot === 'main' && !this.isMainExposed(tower.team)) {
-      tower.hitFlash = Math.max(tower.hitFlash, 0.08);
-      this.emit({
-        type: 'shield-blocked',
-        team: tower.team,
-        towerId: tower.id,
-        x: tower.x,
-        y: tower.y,
-      });
-      return 0;
-    }
 
     const wasExposed = this.isMainExposed(tower.team);
     const actual = Math.min(tower.health, amount);

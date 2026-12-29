@@ -30,7 +30,13 @@ export interface UnitConfig {
   range: number;
   /** Movement speed in arena pixels per second. */
   speed: number;
+  /** Body radius in arena pixels. */
   radius: number;
+  /**
+   * Body mass. In a collision the lighter body moves more; a heavy unit pushes
+   * lighter bodies out of a choke point such as a bridge.
+   */
+  mass: number;
   /** Center distance at which this unit notices enemy units. */
   aggroRange: number;
   targets: 'groundAndTowers' | 'buildingsAndTowers';
@@ -63,7 +69,8 @@ export type SpellConfig =
 export interface BuildingConfig {
   health: number;
   lifetime: number;
-  tauntRadius: number;
+  /** Tile range in which enemy units are pulled onto the building. */
+  targetRange: number;
   radius: number;
 }
 
@@ -137,18 +144,21 @@ export const ARENA = {
   /** Extra inset used when a Rift Toss spawn must be moved onto ground. */
   riftGroundInset: tiles(0.375),
   /**
-   * Side towers line up with the bridges (columns 3.5 and 14.5) on rows 8
-   * and 24. Main towers sit on column 9, rows 4 and 28.
+   * Side towers are 3 x 3 tiles, line up with the bridges (columns 3.5 and
+   * 14.5) and stay 2 tiles from the left and right edges (columns 2-4 and
+   * 13-15). They sit on rows 8-10 (enemy) and 21-23 (player), one tile clear
+   * of the main tower. Main towers are 6 x 6 tiles on column 9: rows 1-6
+   * (enemy) and 25-30 (player), 1 tile away from the top and bottom edges.
    */
   towerPositions: {
     player: {
-      left: { x: tiles(3.5), y: tiles(24) },
-      right: { x: tiles(14.5), y: tiles(24) },
+      left: { x: tiles(3.5), y: tiles(22) },
+      right: { x: tiles(14.5), y: tiles(22) },
       main: { x: tiles(9), y: tiles(28) },
     },
     enemy: {
-      left: { x: tiles(3.5), y: tiles(8) },
-      right: { x: tiles(14.5), y: tiles(8) },
+      left: { x: tiles(3.5), y: tiles(9) },
+      right: { x: tiles(14.5), y: tiles(9) },
       main: { x: tiles(9), y: tiles(4) },
     },
   },
@@ -163,7 +173,10 @@ export const TOWERS = {
     damage: 58,
     hitSpeed: 1.6,
     range: tiles(5.5),
-    radius: tiles(1.2),
+    /** Square footprint in tiles. */
+    sizeTiles: 3,
+    /** Half of the 3 x 3 footprint: the tower body and the health bar width. */
+    radius: tiles(1.5),
   },
   main: {
     name: 'Main Tower',
@@ -171,7 +184,10 @@ export const TOWERS = {
     damage: 42,
     hitSpeed: 2,
     range: tiles(6),
-    radius: tiles(1.45),
+    /** Square footprint in tiles. */
+    sizeTiles: 6,
+    /** Half of the 6 x 6 footprint: the tower body and the health bar width. */
+    radius: tiles(3),
   },
 } as const;
 
@@ -237,6 +253,7 @@ export const CARDS: CardDefinition[] = [
       range: tiles(0.3),
       speed: tiles(1.7),
       radius: tiles(0.55),
+      mass: 1,
       aggroRange: tiles(5.5),
       targets: 'groundAndTowers',
       moveLabel: 'Fast',
@@ -258,6 +275,7 @@ export const CARDS: CardDefinition[] = [
       range: tiles(0.35),
       speed: tiles(1.1),
       radius: tiles(0.7),
+      mass: 2.2,
       aggroRange: tiles(5.5),
       targets: 'groundAndTowers',
       moveLabel: 'Medium',
@@ -279,6 +297,7 @@ export const CARDS: CardDefinition[] = [
       range: tiles(3.25),
       speed: tiles(0.95),
       radius: tiles(0.6),
+      mass: 1.2,
       aggroRange: tiles(5.5),
       targets: 'groundAndTowers',
       moveLabel: 'Medium',
@@ -300,6 +319,7 @@ export const CARDS: CardDefinition[] = [
       range: tiles(0.4),
       speed: tiles(0.6),
       radius: tiles(0.85),
+      mass: 7,
       aggroRange: tiles(5.5),
       targets: 'buildingsAndTowers',
       moveLabel: 'Slow',
@@ -360,11 +380,11 @@ export const CARDS: CardDefinition[] = [
     cost: 3,
     color: '#A3E635',
     ink: '#172304',
-    description: 'Draws nearby enemies onto itself. No attack.',
+    description: 'Draws enemies in its target range onto itself. No attack.',
     building: {
       health: 720,
       lifetime: 15,
-      tauntRadius: tiles(5.5),
+      targetRange: tiles(6),
       radius: tiles(0.75),
     },
   },
@@ -463,7 +483,7 @@ export function getCardStatLines(card: CardDefinition): Array<{ label: string; v
     return [
       { label: 'Health', value: formatNumber(b.health) },
       { label: 'Lifetime', value: seconds(b.lifetime) },
-      { label: 'Taunt radius', value: formatTiles(b.tauntRadius) },
+      { label: 'Target range', value: formatTiles(b.targetRange) },
       { label: 'Footprint', value: formatTiles(b.radius) },
       { label: 'Attack', value: 'None' },
       { label: 'Placement', value: 'Your half of the arena' },
@@ -501,10 +521,29 @@ export function getCardQuickStats(card: CardDefinition): Array<{ label: string; 
     return [
       { label: 'Health', value: formatNumber(card.building.health) },
       { label: 'Lifetime', value: seconds(card.building.lifetime) },
-      { label: 'Taunt', value: formatTiles(card.building.tauntRadius) },
+      { label: 'Target', value: formatTiles(card.building.targetRange) },
     ];
   }
   return [];
+}
+
+/** Stats for the tower area on the Deck tab. */
+export function getTowerStatLines(kind: 'side' | 'main'): Array<{ label: string; value: string }> {
+  const t = TOWERS[kind];
+  const lines = [
+    { label: 'Health', value: formatNumber(t.health) },
+    { label: 'Damage', value: formatNumber(t.damage) },
+    { label: 'Hit speed', value: seconds(t.hitSpeed) },
+    { label: 'Range', value: formatTiles(t.range) },
+    { label: 'Footprint', value: `${t.sizeTiles} × ${t.sizeTiles} tiles` },
+  ];
+  if (kind === 'main') {
+    lines.push({ label: 'Unlocks', value: 'After 1 side tower falls' });
+    lines.push({ label: 'Awakens', value: 'When damaged' });
+  } else {
+    lines.push({ label: 'Guard', value: 'One on each lane' });
+  }
+  return lines;
 }
 
 export function getUnitConfig(card: CardDefinition): UnitConfig {

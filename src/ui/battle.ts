@@ -466,10 +466,12 @@ export class BattleSession {
       this.view.classList.add('is-dragging-card');
     }
 
-    if (!drag.ghost) return;
     // Over the arena the card hides and the tile placement cursor takes over.
-    const overArena = this.clientToArena(event.clientX, event.clientY) !== null;
-    drag.ghost.classList.toggle('is-hidden', overArena);
+    // The same cursor follows the pointer the whole time, holding or not.
+    const point = this.clientToArena(event.clientX, event.clientY);
+    this.arenaScene?.setDragHover(point);
+    if (!drag.ghost) return;
+    drag.ghost.classList.toggle('is-hidden', point !== null);
     drag.ghost.style.left = `${event.clientX}px`;
     drag.ghost.style.top = `${event.clientY}px`;
     event.preventDefault();
@@ -485,7 +487,11 @@ export class BattleSession {
 
     if (dragging) {
       const point = this.clientToArena(dropX, dropY);
-      if (point) this.placeCardAt(index, point.x, point.y);
+      if (point) {
+        this.placeCardAt(index, point.x, point.y);
+        // A rejected drop keeps the card selected: keep the placement cursor on the spot.
+        if (this.selectedIndex !== null) this.arenaScene?.setDragHover(point);
+      }
       return;
     }
 
@@ -499,6 +505,7 @@ export class BattleSession {
     window.removeEventListener('pointermove', this.onHandPointerMove);
     window.removeEventListener('pointerup', this.onHandPointerUp);
     window.removeEventListener('pointercancel', this.onHandPointerCancel);
+    if (drag.dragging) this.arenaScene?.setDragHover(null);
     drag.ghost?.remove();
     drag.button.classList.remove('is-dragging');
     this.view.classList.remove('is-dragging-card');

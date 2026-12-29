@@ -7,7 +7,7 @@ import type {
   TowerEntity,
   UnitEntity,
 } from '../game/engine';
-import { canPlaceCardAt, snapToTile } from '../game/pathing';
+import { laneRoutePath, snapToTile } from '../game/pathing';
 import { createRng } from '../game/rng';
 import { cardCharacterSvg } from './card-art';
 
@@ -157,10 +157,17 @@ interface TowerBarLayout {
 /** Shared health bar layout for a tower, used by the bar and the health text. */
 function towerBarLayout(tower: TowerEntity): TowerBarLayout {
   const isMain = tower.slot === 'main';
-  const barW = tower.radius * (isMain ? 2.7 : 2.5);
-  const barH = 18;
+  // Bar width matches the tower footprint: 3 tiles for side towers, 6 for main.
+  const barW = tower.radius * 2;
+  const barH = isMain ? 12 : 11;
   const barX = tower.x - barW / 2;
-  const barY = tower.y - tower.radius * (isMain ? 1.95 : 1.85) - barH;
+  // Side towers: on the tower, along its bottom edge.
+  // Main tower: player's bar on the tower's bottom edge, enemy's bar on its top edge.
+  const barY = isMain
+    ? tower.team === 'player'
+      ? tower.y + tower.radius - barH
+      : tower.y - tower.radius
+    : tower.y + tower.radius - barH;
   return { barW, barH, barX, barY };
 }
 
@@ -238,6 +245,21 @@ export class ArenaScene extends Phaser.Scene {
     }
   }
 
+  /**
+   * Placement cursor position while a hand card is dragged over the arena.
+   * Phaser does not track the pointer during a drag that starts on a hand card,
+   * so BattleSession feeds the arena point here on every pointer move.
+   */
+  setDragHover(point: { x: number; y: number } | null): void {
+    if (point && point.x >= 0 && point.x <= ARENA.width && point.y >= 0 && point.y <= ARENA.height) {
+      this.hover.x = point.x;
+      this.hover.y = point.y;
+      this.hover.inside = true;
+    } else {
+      this.hover.inside = false;
+    }
+  }
+
   private setupInput(): void {
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
       this.hover.x = pointer.worldX;
@@ -286,19 +308,15 @@ export class ArenaScene extends Phaser.Scene {
     g.fillStyle(FIELD, 1);
     g.fillRect(0, 0, W, H);
 
-    // Visible roads: main tower -> side tower -> bridge on the matching side.
-    for (const team of ['enemy', 'player'] as Team[]) {
-      const tp = ARENA.towerPositions[team];
-      const bankY = team === 'player' ? ARENA.riverBottom + 16 : ARENA.riverTop - 16;
-      for (const side of ['left', 'right'] as const) {
-        const bridge = ARENA.bridges.find((candidate) => candidate.id === side);
-        if (!bridge) continue;
-        this.drawRoad(g, [
-          [tp.main.x, tp.main.y],
-          [tp[side].x, tp[side].y],
-          [bridge.x, bankY],
-        ]);
-      }
+    // Visible lane roads: they turn 90 degrees where the side tower center
+    // column meets the main tower center row, and wrap around the outer edge
+    // tiles of the side towers on both halves.
+    for (const lane of ['left', 'right'] as const) {
+      const route = laneRoutePath(lane, true, true);
+      this.drawRoad(
+        g,
+        route.map((point) => [point.x, point.y] as [number, number]),
+      );
     }
 
     // Dark blue tile grid across the whole field.
@@ -314,22 +332,28 @@ export class ArenaScene extends Phaser.Scene {
     }
   }
 
-  /** Draws a pale road with a dark edge, with round joints at the bends. */
+  /**
+   * Draws a pale road with a dark edge. Every lane road segment is horizontal
+   * or vertical, so each run is a filled strip and the 90 degree turns come out
+   * as clean square corners.
+   */
   private drawRoad(g: Phaser.GameObjects.Graphics, points: Array<[number, number]>): void {
-    const stroke = (width: number, color: number, alpha: number): void => {
-      g.lineStyle(width, color, alpha);
-      g.beginPath();
-      g.moveTo(points[0][0], points[0][1]);
-      for (let i = 1; i < points.length; i += 1) g.lineTo(points[i][0], points[i][1]);
-      g.strokePath();
-    };
-    stroke(46, ROAD_EDGE, 0.8);
-    stroke(38, ROAD, 1);
-    for (let i = 1; i < points.length - 1; i += 1) {
-      g.fillStyle(ROAD_EDGE, 0.8);
-      g.fillCircle(points[i][0], points[i][1], 23);
-      g.fillStyle(ROAD, 1);
-      g.fillCircle(points[i][0], points[i][1], 19);
+    const layers: Array<[number, number, number]> = [
+      [36, ROAD_EDGE, 0.9],
+      [28, ROAD, 1],
+    ];
+    for (const [width, color, alpha] of layers) {
+      const hw = width / 2;
+      g.fillStyle(color, alpha);
+      for (let i = 1; i < points.length; i += 1) {
+        const [ax, ay] = points[i - 1];
+        const [bx, by] = points[i];
+        const minX = Math.min(ax, bx) - hw;
+        const maxX = Math.max(ax, bx) + hw;
+        const minY = Math.min(ay, by) - hw;
+        const maxY = Math.max(ay, by) + hw;
+        g.fillRect(minX, minY, maxX - minX, maxY - minY);
+      }
     }
   }
 
@@ -396,19 +420,6 @@ export class ArenaScene extends Phaser.Scene {
           g.lineStyle(1.3, 0xf0c896, 0.6);
           g.strokeCircle(px, py, 5);
         }
-      }
-
-      // Lane chevrons on the approaches, tinted for each side.
-      for (let i = 0; i < 3; i += 1) {
-        const bottomY = bottom + 10 + i * 8;
-        g.lineStyle(2.4, TEAM_PALETTES.player.primary, 0.5 - i * 0.11);
-        g.lineBetween(x - 9, bottomY + 4, x, bottomY);
-        g.lineBetween(x + 9, bottomY + 4, x, bottomY);
-
-        const topY = top - 16 - i * 8;
-        g.lineStyle(2.4, TEAM_PALETTES.enemy.primary, 0.5 - i * 0.11);
-        g.lineBetween(x - 9, topY - 4, x, topY);
-        g.lineBetween(x + 9, topY - 4, x, topY);
       }
     }
   }
@@ -603,7 +614,6 @@ export class ArenaScene extends Phaser.Scene {
     const W = ARENA.width;
     const H = ARENA.height;
     const b = ARENA.bounds;
-    const openings = this.engine.deploymentOpenings('player');
 
     // Legal tiles glow in blue; locked enemy tiles get a soft dark cover.
     for (let row = 0; row < ARENA.rows; row += 1) {
@@ -612,7 +622,7 @@ export class ArenaScene extends Phaser.Scene {
         const cy = (row + 0.5) * tile;
         const inBounds = cx >= b.left && cx <= b.right && cy >= b.top && cy <= b.bottom;
         if (!inBounds) continue;
-        if (canPlaceCardAt(card, 'player', cx, cy, openings)) {
+        if (this.engine.canPlaceCard(card, 'player', cx, cy)) {
           g.fillStyle(TEAM_PALETTES.player.primary, 0.08 + pulse * 0.03);
           g.fillRect(col * tile, row * tile, tile, tile);
         } else if (cy <= ARENA.riverTop - ARENA.deployRiverPadding) {
@@ -644,7 +654,7 @@ export class ArenaScene extends Phaser.Scene {
     const row = Math.floor(snapped.y / tile);
     const hx = snapped.x;
     const hy = snapped.y;
-    const valid = canPlaceCardAt(card, 'player', hx, hy, openings);
+    const valid = this.engine.canPlaceCard(card, 'player', hx, hy);
     const cardColor = colorNumber(card.color);
 
     // Highlight the target tile.
@@ -732,8 +742,8 @@ export class ArenaScene extends Phaser.Scene {
     g.fillEllipse(x, y + r * 0.62, r * 2.5, r * 0.9);
 
     if (!isMain) {
-      // Side towers: a short, square keep seen from above.
-      const s = r * 0.94;
+      // Side towers: a short, 3 x 3 tile square keep seen from above.
+      const s = r * 0.97;
       g.fillStyle(p.deep, 1);
       g.fillRoundedRect(x - s - 4, y - s - 4, (s + 4) * 2, (s + 4) * 2, 10);
       g.fillStyle(p.base, 1);
@@ -766,107 +776,61 @@ export class ArenaScene extends Phaser.Scene {
       return;
     }
 
-    // Main tower: a taller keep with side spires (flat colors, no glow effects).
-    const ph = r * 1.05;
-    const plinth: Array<[number, number]> = [
-      [x - ph, y + r * 0.46],
-      [x - r * 0.8, y + r * 0.86],
-      [x + r * 0.8, y + r * 0.86],
-      [x + ph, y + r * 0.46],
-      [x + r * 0.8, y + r * 0.16],
-      [x - r * 0.8, y + r * 0.16],
-    ];
-    fillPoly(g, plinth, p.base);
-    strokePoly(g, plinth, p.deep, 1, 2);
+    // Main tower: a large 6 x 6 tile square keep that stays inside its
+    // footprint, with flat colors and no glow effects.
+    const s = r * 0.94;
+    g.fillStyle(p.deep, 1);
+    g.fillRoundedRect(x - s - 4, y - s - 4, (s + 4) * 2, (s + 4) * 2, 16);
+    g.fillStyle(p.base, 1);
+    g.fillRoundedRect(x - s, y - s, s * 2, s * 2, 13);
+    g.fillStyle(p.baseTop, 1);
+    g.fillRoundedRect(x - s + 10, y - s + 10, (s - 10) * 2, (s - 10) * 2, 10);
+    g.fillStyle(p.primary, 0.55);
+    g.fillRoundedRect(x - s + 24, y - s + 24, (s - 24) * 2, (s - 24) * 2, 8);
+    g.fillStyle(p.light, 0.5);
+    g.fillRoundedRect(x - s + 34, y - s + 34, (s - 34) * 2, (s - 34) * 2, 6);
+    g.lineStyle(2, p.deep, 0.5);
+    g.strokeRoundedRect(x - s + 17, y - s + 17, (s - 17) * 2, (s - 17) * 2, 8);
 
-    for (const side of [-1, 1]) {
-      const tx = x + side * r * 0.86;
-      const ty = y - r * 0.02;
+    // Corner battlements.
+    const cw = s * 0.32;
+    for (const cx of [x - s, x + s - cw]) {
+      for (const cy of [y - s, y + s - cw]) {
+        g.fillStyle(p.base, 1);
+        g.fillRoundedRect(cx, cy, cw, cw, 7);
+        g.lineStyle(2, p.deep, 0.9);
+        g.strokeRoundedRect(cx, cy, cw, cw, 7);
+        g.fillStyle(p.baseTop, 0.8);
+        g.fillRect(cx + 4, cy + 4, cw - 8, 5);
+      }
+    }
+
+    // Gate stones on the four sides.
+    const gateOffset = s * 0.44;
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+      const gx = x + dx * gateOffset;
+      const gy = y + dy * gateOffset;
       g.fillStyle(p.base, 1);
-      g.fillRoundedRect(tx - r * 0.2, ty - r * 0.2, r * 0.4, r * 0.6, 4);
-      g.lineStyle(1.5, p.deep, 1);
-      g.strokeRoundedRect(tx - r * 0.2, ty - r * 0.2, r * 0.4, r * 0.6, 4);
-      fillPoly(
-        g,
-        [[tx - r * 0.25, ty - r * 0.2], [tx + r * 0.25, ty - r * 0.2], [tx, ty - r * 0.58]],
-        p.baseTop,
-      );
-      strokePoly(
-        g,
-        [[tx - r * 0.25, ty - r * 0.2], [tx + r * 0.25, ty - r * 0.2], [tx, ty - r * 0.58]],
-        p.deep,
-        1,
-        1.4,
-      );
+      g.fillRoundedRect(gx - 9, gy - 9, 18, 18, 5);
+      g.lineStyle(1.6, p.deep, 0.9);
+      g.strokeRoundedRect(gx - 9, gy - 9, 18, 18, 5);
     }
 
-    const bodyTopW = r * 0.52;
-    const bodyBottomW = r * 0.68;
-    const bodyTop = y - r * 0.86;
-    const bodyBottom = y + r * 0.3;
-    fillPoly(
-      g,
-      [
-        [x - bodyBottomW, bodyBottom],
-        [x - bodyTopW, bodyTop],
-        [x + bodyTopW, bodyTop],
-        [x + bodyBottomW, bodyBottom],
-      ],
-      p.base,
-    );
-    fillPoly(
-      g,
-      [
-        [x - bodyBottomW + 4, bodyBottom],
-        [x - bodyTopW + 4, bodyTop],
-        [x - bodyTopW + 11, bodyTop],
-        [x - bodyBottomW + 11, bodyBottom],
-      ],
-      p.baseTop,
-      0.8,
-    );
-    for (let k = 1; k <= 2; k += 1) {
-      const t = k / 3;
-      const halfW = bodyTopW + (bodyBottomW - bodyTopW) * t + 2;
-      const yy = bodyTop + (bodyBottom - bodyTop) * t;
-      g.lineStyle(1.2, p.deep, 0.75);
-      g.lineBetween(x - halfW, yy, x + halfW, yy);
-    }
-
-    // Battlements.
-    const count = 4;
-    const crenW = r * 0.26;
-    const crenH = r * 0.28;
-    const crenGap = r * 0.14;
-    const totalW = count * crenW + (count - 1) * crenGap;
-    const crenY = bodyTop - r * 0.25;
-    for (let i = 0; i < count; i += 1) {
-      const cx = x - totalW / 2 + i * (crenW + crenGap);
-      g.fillStyle(p.base, 1);
-      g.fillRoundedRect(cx, crenY, crenW, crenH, 3);
-      g.lineStyle(1.4, p.deep, 0.95);
-      g.strokeRoundedRect(cx, crenY, crenW, crenH, 3);
-      g.fillStyle(p.baseTop, 0.85);
-      g.fillRect(cx + 2, crenY + 2, crenW - 4, 3);
-    }
-
-    // Crystal on top (flat colors only, no glow).
-    const cy = y - r * 1.08;
-    const ch = r * 0.44;
-    const cw = r * 0.3;
+    // Crystal in the middle.
+    const cg = r * 0.34;
     const crystal: Array<[number, number]> = [
-      [x, cy - ch],
-      [x + cw, cy],
-      [x, cy + ch],
-      [x - cw, cy],
+      [x, y - cg],
+      [x + cg * 0.72, y],
+      [x, y + cg],
+      [x - cg * 0.72, y],
     ];
     fillPoly(g, crystal, p.light);
-    fillPoly(g, [[x, cy - ch], [x - cw, cy], [x, cy], [x + cw * 0.2, cy - ch * 0.4]], 0xffffff, 0.34);
-    fillPoly(g, [[x - cw, cy], [x, cy + ch], [x, cy], [x + cw * 0.1, cy + ch * 0.35]], p.primary, 0.75);
-    strokePoly(g, crystal, p.deep, 0.85, 1.6);
+    fillPoly(g, [[x, y - cg], [x - cg * 0.72, y], [x, y], [x + cg * 0.14, y - cg * 0.4]], 0xffffff, 0.34);
+    fillPoly(g, [[x - cg * 0.72, y], [x, y + cg], [x, y], [x + cg * 0.07, y + cg * 0.35]], p.primary, 0.75);
+    strokePoly(g, crystal, p.deep, 0.85, 2.2);
     if (flash > 0) {
       g.fillStyle(0xffffff, flash * 0.35);
-      g.fillEllipse(x, y - r * 0.2, r * 1.6, r * 1.5);
+      g.fillRoundedRect(x - s, y - s, s * 2, s * 2, 13);
     }
   }
 
@@ -945,11 +909,11 @@ export class ArenaScene extends Phaser.Scene {
       const hp = this.add
         .text(tower.x, layout.barY + layout.barH, String(tower.maxHealth), {
           fontFamily: "'Bricolage Grotesque Variable', 'Bricolage Grotesque', sans-serif",
-          fontSize: isMain ? '24px' : '21px',
+          fontSize: isMain ? '17px' : '15px',
           fontStyle: '800',
           color: '#FFFFFF',
           stroke: '#0b2a45',
-          strokeThickness: 5,
+          strokeThickness: 4,
         })
         .setOrigin(0.5, 0.5)
         .setDepth(17);
@@ -988,26 +952,26 @@ export class ArenaScene extends Phaser.Scene {
 
       // Health bar track.
       g.fillStyle(0x0b2a45, 0.9);
-      g.fillRoundedRect(barX - 2.5, barY - 2.5, barW + 5, barH + 5, 7);
+      g.fillRoundedRect(barX - 2, barY - 2, barW + 4, barH + 4, 5);
       g.fillStyle(0x123a5c, 1);
-      g.fillRoundedRect(barX, barY, barW, barH, 5);
+      g.fillRoundedRect(barX, barY, barW, barH, 4);
 
       // Health fill.
-      const fillWidth = Math.max(ratio > 0 ? 6 : 0, barW * ratio);
+      const fillWidth = Math.max(ratio > 0 ? 5 : 0, barW * ratio);
       if (fillWidth > 0) {
         g.fillStyle(p.primary, 1);
-        g.fillRoundedRect(barX, barY, fillWidth, barH, 5);
+        g.fillRoundedRect(barX, barY, fillWidth, barH, 4);
         g.fillStyle(p.light, 0.4);
-        g.fillRoundedRect(barX + 2, barY + 2, Math.max(0, fillWidth - 4), 5, 3);
+        g.fillRoundedRect(barX + 2, barY + 2, Math.max(0, fillWidth - 4), 3, 2);
       }
 
       // Bar border.
-      g.lineStyle(1.6, 0x0b2a45, 0.85);
-      g.strokeRoundedRect(barX - 1, barY - 1, barW + 2, barH + 2, 6);
+      g.lineStyle(1.4, 0x0b2a45, 0.85);
+      g.strokeRoundedRect(barX - 1, barY - 1, barW + 2, barH + 2, 5);
 
       if (tower.hitFlash > 0) {
         g.fillStyle(0xffffff, clamp(tower.hitFlash / 0.16, 0, 1) * 0.3);
-        g.fillRoundedRect(barX, barY, barW, barH, 5);
+        g.fillRoundedRect(barX, barY, barW, barH, 4);
       }
     }
   }
@@ -1267,10 +1231,6 @@ export class ArenaScene extends Phaser.Scene {
         const p = TEAM_PALETTES[event.team];
         this.addRing(event.x, event.y, 30, 132, 0.8, GOLD, 4, 0.14);
         this.addRing(event.x, event.y, 20, 86, 0.55, p.primary, 3, 0.1);
-        break;
-      }
-      case 'shield-blocked': {
-        this.addRing(event.x, event.y, 52, 86, 0.4, GOLD, 3, 0.12);
         break;
       }
       case 'spell-impact': {

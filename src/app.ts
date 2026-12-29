@@ -5,6 +5,7 @@ import {
   getCard,
   getCardQuickStats,
   getCardStatLines,
+  getTowerStatLines,
   isCardId,
   isCompleteDeck,
   type CardDefinition,
@@ -27,6 +28,9 @@ interface AppState {
 }
 
 const STORAGE_KEY = 'kaiju-gauntlet-demo-v1';
+
+/** Locked placeholder cards shown after the real cards in the Cards panel. */
+const LOCKED_CARD_COUNT = 20;
 
 function loadSavedDeck(): CardId[] {
   try {
@@ -65,11 +69,32 @@ export class App {
   private modalReturnFocus: HTMLElement | null = null;
   private shellToastTimer: number | null = null;
 
+  /** Card tile that currently shows its hover stats; null when hidden. */
+  private quickTile: HTMLElement | null = null;
+  /** True after a key press, so keyboard focus may show the hover stats. */
+  private keyboardNav = false;
+  /** True while a pointer button is held down: hover stats wait for a new move. */
+  private suppressQuick = false;
+
   private readonly onRootClick = (event: MouseEvent): void => {
     this.handleRootClick(event);
   };
   private readonly onRootPointerMove = (event: PointerEvent): void => {
     this.handleRootPointerMove(event);
+  };
+  private readonly onRootPointerDown = (): void => {
+    this.suppressQuick = true;
+    this.keyboardNav = false;
+    this.hideQuick();
+  };
+  private readonly onRootPointerLeave = (): void => {
+    this.hideQuick();
+  };
+  private readonly onWindowPointerUp = (): void => {
+    this.suppressQuick = false;
+  };
+  private readonly onWindowBlur = (): void => {
+    this.suppressQuick = false;
   };
   private readonly onRootFocusIn = (event: FocusEvent): void => {
     this.handleRootFocusIn(event);
@@ -89,7 +114,12 @@ export class App {
 
     this.root.addEventListener('click', this.onRootClick);
     this.root.addEventListener('pointermove', this.onRootPointerMove);
+    this.root.addEventListener('pointerdown', this.onRootPointerDown);
+    this.root.addEventListener('pointerleave', this.onRootPointerLeave);
     this.root.addEventListener('focusin', this.onRootFocusIn);
+    window.addEventListener('pointerup', this.onWindowPointerUp);
+    window.addEventListener('pointercancel', this.onWindowPointerUp);
+    window.addEventListener('blur', this.onWindowBlur);
     window.addEventListener('keydown', this.onWindowKeyDown);
 
     this.renderShell();
@@ -114,6 +144,7 @@ export class App {
   private renderShell(): void {
     this.modalOpen = false;
     this.modalReturnFocus = null;
+    this.quickTile = null;
     this.root.innerHTML = this.shellTemplate();
   }
 
@@ -126,7 +157,7 @@ export class App {
         <main class="main ${menu ? 'main--menu' : ''}" id="main">
           ${tab === 'battle' ? (this.state.modePage ? this.modePageMarkup() : this.battleMenuMarkup()) : this.decksViewMarkup()}
         </main>
-        ${this.bottomNavMarkup()}
+        ${menu ? '' : this.bottomNavMarkup()}
         <div class="shell-toast" id="shell-toast" role="status" aria-live="polite"></div>
         <div class="modal-layer" id="modal-layer" hidden></div>
       </div>
@@ -231,6 +262,8 @@ export class App {
               <span class="btn-mode__text"><small>Mode</small><strong>Practice</strong></span>
             </button>
           </div>
+
+          ${this.bottomNavMarkup()}
         </div>
       </section>
     `;
@@ -304,6 +337,16 @@ export class App {
           <div class="deck-grid" id="deck-grid">${this.deckGridMarkup()}</div>
         </section>
 
+        <section class="panel panel--towers" aria-labelledby="towers-title">
+          <div class="panel-head">
+            <h2 id="towers-title"><span>Towers</span></h2>
+          </div>
+          <div class="tower-stats">
+            ${this.towerStatMarkup('side')}
+            ${this.towerStatMarkup('main')}
+          </div>
+        </section>
+
         <section class="panel panel--cards" aria-labelledby="cards-title">
           <div class="panel-head">
             <h2 id="cards-title"><span>Cards</span></h2>
@@ -333,6 +376,28 @@ export class App {
         <span class="slot-tile__state">${ready ? icon('check') : ''}</span>
       </span>
       <span class="slot-pips" aria-hidden="true">${this.deckPipsMarkup()}</span>
+    `;
+  }
+
+  /** Side tower or main tower stats in the Tower area under the Deck panel. */
+  private towerStatMarkup(kind: 'side' | 'main'): string {
+    const name = kind === 'main' ? 'Main Tower' : 'Side Tower';
+    const rows = getTowerStatLines(kind)
+      .map((line) => `<div><dt>${line.label}</dt><dd>${line.value}</dd></div>`)
+      .join('');
+    // Small blue badge shows the footprint: a 3 x 3 square or a 6 x 6 square.
+    const badge =
+      kind === 'main'
+        ? '<svg viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="2" fill="#3b82f6" stroke="#0f2f6b" stroke-width="1"/><rect x="3.6" y="3.6" width="4.8" height="4.8" rx="1" fill="#93c5fd"/></svg>'
+        : '<svg viewBox="0 0 12 12" aria-hidden="true"><rect x="3.2" y="3.2" width="5.6" height="5.6" rx="1.4" fill="#3b82f6" stroke="#0f2f6b" stroke-width="1"/><rect x="5" y="5" width="2" height="2" rx=".5" fill="#93c5fd"/></svg>';
+    return `
+      <article class="tower-stat tower-stat--${kind}" aria-label="${name} stats">
+        <header class="tower-stat__head">
+          ${badge}
+          <strong>${name}</strong>
+        </header>
+        <dl class="tower-stat__rows">${rows}</dl>
+      </article>
     `;
   }
 
@@ -392,12 +457,9 @@ export class App {
 
   private cardDropdownMarkup(card: CardDefinition): string {
     const inDeck = this.state.slot1.includes(card.id);
+    // The dropdown has the same width as the card and holds only the two actions.
     return `
       <div class="card-dropdown" role="group" aria-label="${card.name} options">
-        <div class="card-dropdown__info">
-          <strong>${card.name}</strong>
-          <span>${CARD_TYPE_LABEL[card.type]} · ${card.cost} Energy</span>
-        </div>
         <button
           type="button"
           class="btn btn-sm ${inDeck ? 'btn-danger' : 'btn-primary'}"
@@ -433,24 +495,56 @@ export class App {
 
   private collectionMarkup(): string {
     const available = CARDS.filter((card) => !this.state.slot1.includes(card.id));
-    if (available.length === 0) {
-      return '<p class="cards-empty">More cards coming soon.</p>';
-    }
-    const parts: string[] = [];
-    for (const card of available) {
-      parts.push(this.cardTileMarkup(card));
+    const parts: string[] = available.map((card) => this.cardTileMarkup(card));
+    for (let index = 0; index < LOCKED_CARD_COUNT; index += 1) {
+      parts.push(this.lockedCardMarkup(index));
     }
     return parts.join('');
+  }
+
+  /** Blacked-out placeholder card with a ? name and a ? Energy cost. */
+  private lockedCardMarkup(index: number): string {
+    return `
+      <div class="card-cell">
+        <div class="game-card card-face card-face--locked" role="img" aria-label="Locked card ${index + 1}">
+          <span class="card-face__locked-art" aria-hidden="true">${icon('lock')}</span>
+          <span class="game-card__cost">?</span>
+          <span class="game-card__name">?</span>
+        </div>
+      </div>
+    `;
+  }
+
+  /** Hides the hover stats until the pointer moves onto a card again. */
+  private hideQuick(): void {
+    if (this.quickTile) {
+      this.quickTile.classList.remove('is-quick');
+      this.quickTile = null;
+    }
   }
 
   /** Moves a card's hover stats with the mouse pointer and keeps them on screen. */
   private handleRootPointerMove(event: PointerEvent): void {
     if (this.battle || this.state.tab !== 'decks') return;
+    // A release outside the window clears the hold without a pointerup event.
+    if (event.buttons === 0) this.suppressQuick = false;
+    // Wait for a fresh move after a click, and ignore touch drags.
+    if (this.suppressQuick || event.pointerType === 'touch' || this.modalOpen) return;
     const target = event.target as HTMLElement | null;
     const cell = target?.closest?.<HTMLElement>('.card-cell');
-    if (!cell) return;
-    const quick = cell.querySelector<HTMLElement>('.card-quick');
+    const tile = cell?.querySelector<HTMLElement>('.card-tile') ?? null;
+    // Over the dropdown, a locked card or an open card: stay hidden.
+    if (!cell || !tile || target?.closest('.card-dropdown') || tile.classList.contains('is-open')) {
+      this.hideQuick();
+      return;
+    }
+    const quick = tile.querySelector<HTMLElement>('.card-quick');
     if (!quick) return;
+    if (this.quickTile !== tile) {
+      this.hideQuick();
+      this.quickTile = tile;
+      tile.classList.add('is-quick');
+    }
     const pad = 8;
     const gap = 14;
     const width = quick.offsetWidth;
@@ -465,11 +559,11 @@ export class App {
 
   /** Keyboard focus: show the stats right above the focused card instead of at the corner. */
   private handleRootFocusIn(event: FocusEvent): void {
-    if (this.battle || this.state.tab !== 'decks') return;
+    if (this.battle || this.state.tab !== 'decks' || !this.keyboardNav) return;
     const target = event.target as HTMLElement | null;
-    if (!target?.classList?.contains('card-tile')) return;
+    if (!target?.classList?.contains('card-tile') || target.classList.contains('is-open')) return;
     const cell = target.closest<HTMLElement>('.card-cell');
-    const quick = cell?.querySelector<HTMLElement>('.card-quick');
+    const quick = target.querySelector<HTMLElement>('.card-quick');
     if (!cell || !quick) return;
     const pad = 8;
     const rect = cell.getBoundingClientRect();
@@ -481,6 +575,9 @@ export class App {
     x = Math.min(Math.max(pad, x), Math.max(pad, window.innerWidth - width - pad));
     quick.style.left = `${x}px`;
     quick.style.top = `${y}px`;
+    this.hideQuick();
+    this.quickTile = target;
+    target.classList.add('is-quick');
   }
 
   // ---------------------------------------------------------------------------
@@ -633,6 +730,7 @@ export class App {
 
   private toggleCardMenu(id: CardId): void {
     this.state.openCardId = this.state.openCardId === id ? null : id;
+    this.hideQuick();
     this.refreshDeckView();
     if (this.state.openCardId === id) {
       window.requestAnimationFrame(() => {
@@ -702,6 +800,7 @@ export class App {
   }
 
   private refreshDeckView(): void {
+    this.quickTile = null;
     const ready = this.isDeckReady();
     const count = this.state.slot1.length;
 
@@ -819,6 +918,7 @@ export class App {
   }
 
   private handleWindowKeyDown(event: KeyboardEvent): void {
+    this.keyboardNav = true;
     if (!this.modalOpen) {
       if (event.key === 'Escape' && this.state.openCardId !== null) {
         event.preventDefault();

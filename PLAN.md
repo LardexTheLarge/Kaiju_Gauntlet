@@ -89,28 +89,34 @@ person can test the full match loop offline. The online friend match stays the n
    picture, the battle deck and two buttons: **Start Battle** (needs all 8 cards in Deck
    Slot 1) and **Mode**. Mode opens the Game Mode page: **Practice** is selected, while
    **PvP** and **Ranked PvP** are locked for later. The **Deck** tab holds the deck slots,
-   a separate Deck panel (8 slots) and a Cards panel that lists only the cards not in the
-   deck; when no cards are left it says "More cards coming soon.". Slot 1 is the battle
-   deck; Slots 2–4 are locked. Slot 1 starts empty on first run. Hovering a card shows a
-   small stat line, clicking a card opens a dropdown below it with **Add/Remove** and
-   **Info**, and Info opens a modal with full stats, an X to close and an Add/Remove
-   button. Each card face is filled with simple built-in vector art, plus its name and
-   cost. The result screen offers **Rematch** and **Back to Menu**. A tutorial will be added
-   later; the old rule chips on the Battle tab were removed.
+   a Towers panel and a Cards panel that lists the cards not in the deck followed by 20
+   blacked-out locked cards with a `?` name and a `?` Energy cost. The Towers panel under
+   the Deck shows the Side Tower and Main Tower stats (health, damage, hit speed, range,
+   footprint and rules). Slot 1 is the battle deck; Slots 2–4 are locked. Slot 1 starts
+   empty on first run. Hovering a card shows a vertical stat list that follows the mouse
+   pointer; clicking a card opens a dropdown below it, the same width as the card, holding
+   only **Add/Remove** and **Info** (no name, type or cost). After a click the hover stats
+   stay hidden until the mouse moves again. Info opens a modal with full stats, an X to
+   close and an Add/Remove button. Each card face is filled with simple built-in vector
+   art, plus its name and cost. The result screen offers **Rematch** and **Back to Menu**.
+   A tutorial will be added later; the old rule chips on the Battle tab were removed.
    UI rules (updated December 2026): keep wording short; the shell looks like a phone app
    on small screens and widens to a square frame (up to 860 px wide) on desktop. Five big
    square tabs sit at the bottom, left to right: locked, **Deck**, **Battle**, locked,
    locked, so Battle is in the middle. A top bar on the Battle tab shows three areas for
    the player's **Level**, **Gold** and **Name**; all three are locked for now. Locked
    tabs, locked slots, locked areas and locked game modes all show a “Work in progress”
-   popup. The Battle menu card fills the space down to the bottom nav. On the Deck tab,
-   the hover stats follow the mouse pointer and change with the card under it; the card
-   dropdown floats over the grid under the selected card and does not move other cards;
-   the card info modal is 560 px wide on desktop with larger text. Card controls in
-   battle: **1–4** selects a hand card, **left-click** on the arena places the selected
-   card, and **left-click drag** from a hand card to the arena selects and places it in
-   one move. While the dragged card is over the arena it hides and the tile placement
-   cursor takes its place. Right-click or Esc cancels the selection.
+   popup. The Battle menu card fills the space down to the bottom nav, and on the menu the
+   bottom nav sits inside the menu card so one seamless card background wraps around it.
+   The arena picture on the menu uses the real in-game arena layout. On the Deck tab, the
+   hover stats are a vertical list that follows the mouse pointer and change with the card
+   under it; the card dropdown floats over the grid under the selected card, is the same
+   width as the card and does not move other cards; the card info modal is 560 px wide on
+   desktop with larger text. Card controls in battle: **1–4** selects a hand card,
+   **left-click** on the arena places the selected card, and **left-click drag** from a
+   hand card to the arena selects and places it in one move. While the dragged card is
+   over the arena it hides. In both modes the same tile placement cursor follows the
+   pointer, and the legal tiles light up. Right-click or Esc cancels the selection.
 7. Match end: a match ends when either main tower is destroyed, or when overtime ends.
    If overtime ends, the side that dealt the most tower damage wins; equal damage is a draw.
    Regular time is 3:00, overtime is 1:00.
@@ -141,7 +147,7 @@ Card types:
 | 5 | Meteor Call | Offensive | Red `#D92D3A` | 4 | A meteor falls on a chosen spot after a short delay. Big damage in a small circle. Deals less damage to towers. |
 | 6 | Rift Toss | Offensive | Deep red `#B4234F` | 3 | Opens a rift on a chosen spot. Small damage in a small circle, and drops one Ember Hatchling there. |
 | 7 | Mending Spring | Support | Green `#2FBF71` | 3 | Places a healing circle on a chosen spot for a few seconds. Friendly units inside get health back each second. Does not heal towers. |
-| 8 | Decoy Totem | Support | Lime green `#A3E635` | 3 | Places a building on your half. It does not attack. It pulls nearby enemy units onto itself. Medium health, expires after 15 seconds. |
+| 8 | Decoy Totem | Support | Lime green `#A3E635` | 3 | Places a building on your half. It does not attack. It pulls enemy units in its 6 tile target range onto itself. Medium health, expires after 15 seconds. |
 
 Color rule: offense cards use shades of red, support cards use shades of green, and unit
 cards use the other colors. Every card also stores its own text color (`ink`) for contrast.
@@ -150,9 +156,10 @@ in the deck builder, the battle hand and the hand drag ghost.
 
 Rules for the support cards:
 
-- **Decoy Totem** draws enemy attention. Enemy units that attack towers and units, and
-  units that attack **towers and buildings only** (like Shellback Brute), go to it when
-  it is inside their sight range (5.5 tiles from the unit's center).
+- **Decoy Totem** draws enemy attention. It has a **target range** stat of 6 tiles. Any
+  enemy unit inside that range switches to the totem, even past its own 5.5 tile sight
+  range; this includes units that attack **towers and buildings only** (like Shellback
+  Brute).
 - **Mending Spring** heals only friendly units, not towers. It does not stack on itself.
 
 Rules for spells:
@@ -168,36 +175,49 @@ drawing or UI code:
   rows** (the same tile count as Clash Royale), drawn as arena pixels with `TILE = 32`
   (576 × 1024). All ranges, radii, speeds and tower distances are defined in tiles in
   `src/game/data.ts`, and stat lines show them in tiles. Both halves use the same light
-  blue field with dark blue grid lines, with no frame or rounded canvas edge. Pale roads
-  run from each main tower to its side towers and on to the matching bridge. River: rows
-  15–16. Bridges: columns 3.5 and 14.5 (far apart). Side towers line up with the bridges
-  at columns 3.5 and 14.5, rows 8 (enemy) and 24 (player), and are short square keeps.
-  Main towers: column 9, rows 4 and 28. Player towers are blue, enemy towers are red.
-  Tower text labels and the shielded label are gone; a tower shows only its health bar
-  and health number, and the main tower shows its health only after one side tower is
-  destroyed. Placement snaps to the center of the tile under the cursor, and the legal
-  tiles light up while a card is selected. The canvas is the same width as the hand and
-  Energy bar, and the timer is large and has no background box.
+  blue field with dark blue grid lines, with no frame or rounded canvas edge. Pale lane
+  roads run in straight horizontal and vertical runs with **90 degree turns** where the
+  side tower center column meets the main tower center row, and they wrap around the
+  outer edge tiles of the side towers. River: rows 15–16. Bridges: columns 3.5 and 14.5
+  (far apart). Side towers are **3 × 3 tiles**, line up with the bridges at columns 3.5
+  and 14.5 and stay **2 tiles from the left and right edges** (columns 2–4 and 13–15);
+  they sit on rows 8–10 (enemy) and 21–23 (player), one tile clear of the main tower.
+  Main towers are **6 × 6 tiles** on column 9, rows 1–6 (enemy) and 25–30 (player), **1
+  tile from the top and bottom edges**. Player towers are blue, enemy towers are red.
+  Tower text labels and the shielded label are gone. Tower health bars match the tower
+  width: the side tower bar sits on the tower's bottom edge, the player's main tower bar
+  sits on its bottom edge and the enemy's main tower bar sits on its top edge; the bar
+  number overlaps the bar's bottom edge. The main tower shows its health only after one
+  side tower is destroyed. Placement snaps to the center of the tile under the cursor,
+  and the legal tiles light up while a card is selected. The canvas is the same width as
+  the hand and Energy bar, and the timer is large and has no background box.
 - **Pacing (updated December 2026):** unit names, spell names, health and damage stay the
   same, but movement, attack speed and tower attack speed are much slower. Energy gain is
   unchanged.
-- **Towers:** side tower 2000 health, 58 damage, 1.6 s hit speed, 5.5 tile range, 1.2
-  tile hit-box radius; main tower 3000 health, 42 damage, 2 s hit speed, 6 tile range,
-  1.45 tile hit-box radius. Side towers do more damage. The main tower is shielded until
-  at least one side tower falls (for units and spells).
+- **Towers:** side tower 2000 health, 58 damage, 1.6 s hit speed, 5.5 tile range, 3 × 3
+  tile body; main tower 3000 health, 42 damage, 2 s hit speed, 6 tile range, 6 × 6 tile
+  body. Side towers do more damage. Every tower is a solid body: units and buildings
+  cannot be placed in it and cannot be pushed into it. Units (and the built-in opponent)
+  can target the main tower only after at least one side tower falls, but spells can
+  damage it at any time. A main tower that takes damage from any source wakes up and
+  shoots anything in its range; it also wakes when a side tower falls.
 - **Units:** every unit has a **5.5 tile sight range** from its center. Ember Hatchling
   420 HP / 72 damage / 1.35 s hit speed / 1.7 tiles per second; Ironhide Calf 860 HP /
   96 damage / 1.7 s / 1.1 tiles per second; Spore Sniper 390 HP / 88 damage / 2 s with a
   3.25 tile ranged attack / 0.95 tiles per second; Shellback Brute 1900 HP / 115 damage /
   2.6 s / 0.6 tiles per second, attacks towers and buildings only. On the battlefield each
   unit and building is drawn with its card character and a team-colored hit-box ring.
+  Units and buildings are solid bodies with **mass** (Ember Hatchling 1, Spore Sniper
+  1.2, Ironhide Calf 2.2, Shellback Brute 7, Decoy Totem 60): in a collision the lighter
+  body moves more, so the heavy Shellback Brute can push lighter bodies out of a choke
+  point such as a bridge.
 - **Offense spells:** Meteor Call 540 damage, 2.5 tile radius, 35% damage to towers, 1.4 s
   delay. Rift Toss 130 damage, 2 tile radius, 50% damage to towers, 0.8 s delay, and spawns
   one Ember Hatchling on the ground. Both show a telegraph on the target spot first and can
   be placed anywhere in the arena.
-- **Decoy Totem:** 720 health, 15 s lifetime, 5.5 tile taunt radius (the same as the
-  sight range), cannot attack. Must be placed on the caster's half of the arena unless
-  an enemy side is open.
+- **Decoy Totem:** 720 health, 15 s lifetime, **6 tile target range** (the range in which
+  it pulls enemy units onto itself), cannot attack. Must be placed on the caster's half
+  of the arena unless an enemy side is open.
 - **Support spell:** Mending Spring heals 85 health per second for 6 s in a 3 tile circle.
   It heals friendly units only, does not heal towers, does not stack, and can be placed
   anywhere in the arena.
@@ -209,7 +229,12 @@ drawing or UI code:
   other lane when its target is there (an enemy unit inside its sight range, or a
   building a building-only unit targets). A unit locks onto the first thing it sees
   inside its sight range and keeps that target until the target dies, leaves sight
-  range, or (for the main tower) is no longer attackable.
+  range, or (for the main tower) is no longer attackable. A unit with nothing in sight
+  marches along its lane road. While a side tower stands the road wraps around its outer
+  edge tiles, so units walk around the tower; when the tower is destroyed its
+  wrap-around is removed and units take the shortcut straight through the fallen
+  tower's spot, no sooner. Units and buildings cannot be placed on a standing tower or
+  another building.
 - **Energy:** starts at 5, max 10, 1 point every 2.8 s. It earns 2× from 2:00 remaining and
   3× during overtime. The bar has 10 light-blue segments and a decimal number on the left.
 - **Match:** 3:00 regular time + 1:00 overtime. Destroying the enemy main tower wins.

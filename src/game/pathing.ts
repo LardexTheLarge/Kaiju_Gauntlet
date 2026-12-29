@@ -1,4 +1,4 @@
-import { ARENA, type Team } from './data';
+import { ARENA, TOWERS, type Team } from './data';
 
 export interface Point {
   x: number;
@@ -126,6 +126,169 @@ export function toPlayableGround(x: number, y: number, clearance = 0): Point {
     };
   }
   return { x: px, y: py };
+}
+
+// ---------------------------------------------------------------------------
+// Lane roads: a 90 degree path that wraps around the tower edge tiles
+// ---------------------------------------------------------------------------
+
+export type LaneSide = 'left' | 'right';
+
+/**
+ * Forward lane route in pixels from the player main tower to the enemy main
+ * tower. The road turns 90 degrees where the side tower center column meets
+ * the main tower center row, and otherwise wraps around the outer edge tiles
+ * of the side towers. A destroyed side tower removes its wrap-around, so the
+ * road (and the units) can cut straight through the fallen tower's spot.
+ */
+export function laneRoutePath(
+  lane: LaneSide,
+  ownTowerAlive: boolean,
+  enemyTowerAlive: boolean,
+): Point[] {
+  // The wrap runs one full tile outside the tower edge tiles so the largest
+  // unit body (Shellback Brute, radius 0.85 tile) clears the tower footprint.
+  const wrap = ARENA.tile;
+  const laneX = lane === 'left' ? ARENA.bridges[0].x : ARENA.bridges[1].x;
+  const sideHalf = TOWERS.side.radius;
+  const mainHalf = TOWERS.main.radius;
+  const outerX = lane === 'left' ? laneX - sideHalf - wrap : laneX + sideHalf + wrap;
+  const playerMain = ARENA.towerPositions.player.main;
+  const enemyMain = ARENA.towerPositions.enemy.main;
+  const playerSide = ARENA.towerPositions.player[lane];
+  const enemySide = ARENA.towerPositions.enemy[lane];
+  const mainEdge = (mainX: number) => (lane === 'left' ? mainX - mainHalf : mainX + mainHalf);
+  const playerBankY = ARENA.riverBottom + ARENA.bankInset;
+  const enemyBankY = ARENA.riverTop - ARENA.bankInset;
+
+  const points: Point[] = [];
+  const add = (x: number, y: number): void => {
+    points.push({ x, y });
+  };
+
+  // Leave the player main tower at its side edge, on the main tower center row.
+  add(mainEdge(playerMain.x), playerMain.y);
+  add(laneX, playerMain.y);
+  if (ownTowerAlive) {
+    // Wrap around the outer edge tiles of the player's side tower.
+    add(laneX, playerSide.y + sideHalf + wrap);
+    add(outerX, playerSide.y + sideHalf + wrap);
+    add(outerX, playerSide.y - sideHalf - wrap);
+    add(laneX, playerSide.y - sideHalf - wrap);
+  } else {
+    // Shortcut: straight through the fallen tower's spot.
+    add(laneX, playerSide.y - sideHalf - wrap);
+  }
+  add(laneX, playerBankY);
+  add(laneX, enemyBankY);
+  if (enemyTowerAlive) {
+    add(laneX, enemySide.y + sideHalf + wrap);
+    add(outerX, enemySide.y + sideHalf + wrap);
+    add(outerX, enemySide.y - sideHalf - wrap);
+    add(laneX, enemySide.y - sideHalf - wrap);
+  } else {
+    // Shortcut: straight through the fallen tower's spot.
+    add(laneX, enemySide.y - sideHalf - wrap);
+  }
+  // Final 90 degree turn on the enemy main tower center row.
+  add(laneX, enemyMain.y);
+  add(mainEdge(enemyMain.x), enemyMain.y);
+  return points;
+}
+
+/** The lane route in travel order for a team: from its own main to the enemy main. */
+export function marchRoute(
+  team: Team,
+  lane: LaneSide,
+  ownTowerAlive: boolean,
+  enemyTowerAlive: boolean,
+): Point[] {
+  const route = laneRoutePath(lane, ownTowerAlive, enemyTowerAlive);
+  return team === 'player' ? route : route.slice().reverse();
+}
+
+export function routeLength(route: Point[]): number {
+  let total = 0;
+  for (let i = 1; i < route.length; i += 1) {
+    total += distance(route[i - 1].x, route[i - 1].y, route[i].x, route[i].y);
+  }
+  return total;
+}
+
+/** Point on the route at arc-length s from the start. */
+export function routePointAt(route: Point[], s: number): Point {
+  let remaining = Math.max(0, s);
+  for (let i = 1; i < route.length; i += 1) {
+    const a = route[i - 1];
+    const b = route[i];
+    const len = distance(a.x, a.y, b.x, b.y);
+    if (remaining <= len || i === route.length - 1) {
+      const t = len <= 1e-9 ? 0 : clamp(remaining / len, 0, 1);
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    }
+    remaining -= len;
+  }
+  return { ...route[0] };
+}
+
+/** Arc-length of the route point closest to (x, y). */
+export function projectOnRoute(route: Point[], x: number, y: number): number {
+  let bestS = 0;
+  let bestDist = Number.POSITIVE_INFINITY;
+  let acc = 0;
+  for (let i = 1; i < route.length; i += 1) {
+    const a = route[i - 1];
+    const b = route[i];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    const len = Math.sqrt(len2);
+    const t = len2 <= 1e-9 ? 0 : clamp(((x - a.x) * dx + (y - a.y) * dy) / len2, 0, 1);
+    const d = Math.hypot(x - (a.x + dx * t), y - (a.y + dy * t));
+    if (d < bestDist - 1e-9) {
+      bestDist = d;
+      bestS = acc + len * t;
+    }
+    acc += len;
+  }
+  return bestS;
+}
+
+/** First arc-length along the route that comes within reach of the point. */
+export function firstReachOnRoute(
+  route: Point[],
+  x: number,
+  y: number,
+  reach: number,
+): number | null {
+  let acc = 0;
+  for (let i = 1; i < route.length; i += 1) {
+    const a = route[i - 1];
+    const b = route[i];
+    const len = distance(a.x, a.y, b.x, b.y);
+    const steps = Math.max(1, Math.ceil(len / 8));
+    for (let k = 0; k <= steps; k += 1) {
+      const t = k / steps;
+      const px = a.x + (b.x - a.x) * t;
+      const py = a.y + (b.y - a.y) * t;
+      if (Math.hypot(px - x, py - y) <= reach) return acc + len * t;
+    }
+    acc += len;
+  }
+  return null;
+}
+
+/** Distance from a point to the edge of an axis-aligned square body; 0 inside. */
+export function distanceToSquare(
+  x: number,
+  y: number,
+  cx: number,
+  cy: number,
+  half: number,
+): number {
+  const dx = Math.max(0, Math.abs(x - cx) - half);
+  const dy = Math.max(0, Math.abs(y - cy) - half);
+  return Math.hypot(dx, dy);
 }
 
 /** Sides of the opponent's half that are open for deployment. */
