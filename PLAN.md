@@ -85,18 +85,25 @@ person can test the full match loop offline. The online friend match stays the n
 5. Resource: a bar called **Energy**. It starts at 5, refills over time, up to 10. Each card
    costs Energy, paid when the card is played. Energy earns 1 point every 2.8 seconds in
    regular time, 2× from 2:00 remaining, and 3× during overtime.
-6. Match flow: **Battle tab** (main tab on start) has a **Start Battle** button. It starts a
-   match only when Deck Slot 1 holds all 8 cards. **Cards & Decks** tab holds the collection
-   (inspect each card's description and stats), four deck slots, and the deck builder.
-   Slot 1 is the selected battle deck; Slots 2–4 show a popup that they are locked in the
-   demo. Slot 1 starts empty on first run and needs all 8 unique cards. Card faces in the
-   deck builder and hand show only name and cost (no art yet). The result screen offers
-   **Rematch** and **Back to Menu**.
+6. Match flow: **Battle tab** (main tab on start) shows a raised panel with the arena
+   picture, the battle deck and two buttons: **Start Battle** (needs all 8 cards in Deck
+   Slot 1) and **Mode**. Mode opens the Game Mode page: **Practice** is selected, while
+   **PvP** and **Ranked PvP** are locked for later. The **Deck** tab holds the deck slots,
+   a separate Deck panel (8 slots) and a Cards panel that lists only the cards not in the
+   deck; when no cards are left it says "More cards coming soon.". Slot 1 is the battle
+   deck; Slots 2–4 are locked. Slot 1 starts empty on first run. Hovering a card shows a
+   small stat line, clicking a card opens a dropdown below it with **Add/Remove** and
+   **Info**, and Info opens a modal with full stats, an X to close and an Add/Remove
+   button. Each card face is filled with simple built-in vector art, plus its name and
+   cost. The result screen offers **Rematch** and **Back to Menu**. A tutorial will be added
+   later; the old rule chips on the Battle tab were removed.
    UI rules (updated December 2026): keep wording short; the shell looks like a phone app
-   on small screens and widens to a square frame (up to 860 px wide) on desktop. Card
-   controls in battle: **1–4** selects a hand card, **left-click** on the arena places the
-   selected card, and **left-click drag** from a hand card to the arena selects and places
-   it in one move. Right-click or Esc cancels the selection.
+   on small screens and widens to a square frame (up to 860 px wide) on desktop. Six big
+   square tabs sit at the bottom, left to right: locked, **Deck**, **Battle**, locked,
+   locked, locked. Locked tabs, locked slots and locked game modes all show a “Work in
+   progress” popup. Card controls in battle: **1–4** selects a hand card, **left-click** on
+   the arena places the selected card, and **left-click drag** from a hand card to the
+   arena selects and places it in one move. Right-click or Esc cancels the selection.
 7. Match end: a match ends when either main tower is destroyed, or when overtime ends.
    If overtime ends, the side that dealt the most tower damage wins; equal damage is a draw.
    Regular time is 3:00, overtime is 1:00.
@@ -131,7 +138,8 @@ Card types:
 
 Color rule: offense cards use shades of red, support cards use shades of green, and unit
 cards use the other colors. Every card also stores its own text color (`ink`) for contrast.
-Cards show only their name and cost in the deck builder and in the battle hand.
+Cards show their built-in art across the card face, with only their name and cost on top,
+in the deck builder, the battle hand and the hand drag ghost.
 
 Rules for the support cards:
 
@@ -149,19 +157,31 @@ Rules for spells:
 Implemented level-1 demo numbers. All of these live in `src/game/data.ts`, not in the
 drawing or UI code:
 
-- **Towers:** side tower 2000 health, 58 damage, 0.85 s hit speed, 178 px range; main tower
-  3000 health, 42 damage, 1.0 s hit speed, 190 px range. Side towers do more damage. The
-  main tower is shielded until at least one side tower falls (for units and spells).
-- **Units:** Ember Hatchling 420 HP / 72 damage / 0.85 s hit speed; Ironhide Calf 860 HP /
-  96 damage / 1.1 s; Spore Sniper 390 HP / 88 damage / 1.2 s with a 120 px ranged attack;
-  Shellback Brute 1900 HP / 115 damage / 1.5 s, slow, attacks towers and buildings only.
-- **Offense spells:** Meteor Call 540 damage, 84 px radius, 35% damage to towers, 0.9 s
-  delay. Rift Toss 130 damage, 70 px radius, 50% damage to towers, 0.45 s delay, and spawns
+- **Arena grid (updated December 2026):** a tall portrait arena of **18 columns by 32
+  rows** (the same tile count as Clash Royale), drawn as arena pixels with `TILE = 32`
+  (576 × 1024). All ranges, radii, speeds and tower distances are defined in tiles in
+  `src/game/data.ts`, and stat lines show them in tiles. A visible grid covers the arena;
+  placement snaps to the center of the tile under the cursor, and the legal tiles light up
+  while a card is selected. River: rows 15–16. Bridges: columns 3.5 and 14.5 (far apart).
+  Side towers: columns 2.5 and 15.5, rows 8 (enemy) and 24 (player) — farther from the
+  bridges and wider apart than before. Main towers: column 9, rows 3.25 and 28.75.
+- **Pacing (updated December 2026):** unit names, spell names, health and damage stay the
+  same, but movement, attack speed and tower attack speed are much slower. Energy gain is
+  unchanged.
+- **Towers:** side tower 2000 health, 58 damage, 1.6 s hit speed, 5.5 tile range; main
+  tower 3000 health, 42 damage, 2 s hit speed, 6 tile range. Side towers do more damage.
+  The main tower is shielded until at least one side tower falls (for units and spells).
+- **Units:** Ember Hatchling 420 HP / 72 damage / 1.35 s hit speed / 1.7 tiles per second;
+  Ironhide Calf 860 HP / 96 damage / 1.7 s / 1.1 tiles per second; Spore Sniper 390 HP /
+  88 damage / 2 s with a 3.25 tile ranged attack / 0.95 tiles per second; Shellback Brute
+  1900 HP / 115 damage / 2.6 s / 0.6 tiles per second, attacks towers and buildings only.
+- **Offense spells:** Meteor Call 540 damage, 2.5 tile radius, 35% damage to towers, 1.4 s
+  delay. Rift Toss 130 damage, 2 tile radius, 50% damage to towers, 0.8 s delay, and spawns
   one Ember Hatchling on the ground. Both show a telegraph on the target spot first and can
   be placed anywhere in the arena.
-- **Decoy Totem:** 720 health, 15 s lifetime, 270 px taunt radius, cannot attack. Must be
+- **Decoy Totem:** 720 health, 15 s lifetime, 6 tile taunt radius, cannot attack. Must be
   placed on the caster's half of the arena.
-- **Support spell:** Mending Spring heals 85 health per second for 5 s in a 92 px circle.
+- **Support spell:** Mending Spring heals 85 health per second for 6 s in a 3 tile circle.
   It heals friendly units only, does not heal towers, does not stack, and can be placed
   anywhere in the arena.
 - **Placement and lanes:** units must be placed on the caster's half. Units and buildings

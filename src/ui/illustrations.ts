@@ -63,13 +63,62 @@ function previewTower(team: 'player' | 'enemy', main: boolean): string {
 
 let mapCounter = 0;
 
-/** Original vector arena preview used on the battle menu. */
+/**
+ * Original vector arena preview used on the battle menu. The battle arena is
+ * 18 x 32 tiles; this wide illustration shows the same layout: red towers at
+ * the top, blue towers at the bottom, a river band and two bridges far apart.
+ */
 export function arenaMapSvg(): string {
   mapCounter += 1;
   const id = (name: string) => `arena-map-${name}-${mapCounter}`;
 
+  // Horizontal tile grid lines (18 columns x 32 rows squeezed into 520 x 330).
+  const gridLines: string[] = [];
+  for (let col = 1; col < 18; col += 1) {
+    const x = (col / 18) * 520;
+    gridLines.push(`<line x1="${x.toFixed(1)}" y1="0" x2="${x.toFixed(1)}" y2="330"/>`);
+  }
+  for (let row = 1; row < 32; row += 1) {
+    const y = (row / 32) * 330;
+    gridLines.push(`<line x1="0" y1="${y.toFixed(1)}" x2="520" y2="${y.toFixed(1)}"/>`);
+  }
+
+  // Bridge centers at columns 3.5 and 14.5 of 18; the river spans rows 15-17.
+  const riverTop = (15 / 32) * 330;
+  const riverBottom = (17 / 32) * 330;
+  const bridges = [
+    { x: (3.5 / 18) * 520, id: 'left' },
+    { x: (14.5 / 18) * 520, id: 'right' },
+  ];
+  const bridgeHalf = (1 / 18) * 520;
+
+  const bridgeSvg = (x: number) => `
+    <g transform="translate(${x.toFixed(1)} 0)">
+      <rect x="${-bridgeHalf - 5}" y="${riverTop - 7}" width="${bridgeHalf * 2 + 10}" height="${riverBottom - riverTop + 14}" rx="6" fill="#020708" opacity=".55"/>
+      <rect x="${-bridgeHalf}" y="${riverTop - 4}" width="${bridgeHalf * 2}" height="${riverBottom - riverTop + 8}" rx="5" fill="#4b3527" stroke="#e0b684" stroke-opacity=".5" stroke-width="1.4"/>
+      <g stroke="#1b120d" stroke-opacity=".55" stroke-width="1.3">
+        <line x1="${-bridgeHalf + 4}" y1="${riverTop + 3}" x2="${bridgeHalf - 4}" y2="${riverTop + 3}"/>
+        <line x1="${-bridgeHalf + 4}" y1="${riverTop + 11}" x2="${bridgeHalf - 4}" y2="${riverTop + 11}"/>
+        <line x1="${-bridgeHalf + 4}" y1="${riverTop + 19}" x2="${bridgeHalf - 4}" y2="${riverTop + 19}"/>
+      </g>
+      <rect x="${-bridgeHalf + 1}" y="${riverTop - 1}" width="5" height="${riverBottom - riverTop + 2}" rx="2.5" fill="#1a120e"/>
+      <rect x="${bridgeHalf - 6}" y="${riverTop - 1}" width="5" height="${riverBottom - riverTop + 2}" rx="2.5" fill="#1a120e"/>
+      <line x1="${-bridgeHalf + 3.5}" y1="${riverTop + 4}" x2="${-bridgeHalf + 3.5}" y2="${riverBottom - 4}" stroke="#e8c08f" stroke-opacity=".55"/>
+      <line x1="${bridgeHalf - 3.5}" y1="${riverTop + 4}" x2="${bridgeHalf - 3.5}" y2="${riverBottom - 4}" stroke="#e8c08f" stroke-opacity=".55"/>
+    </g>
+  `;
+
+  // Tower bases on the 18 x 32 grid, shifted slightly for the tower art height.
+  const enemySideY = (8 / 32) * 330 + 6;
+  const playerSideY = (24 / 32) * 330 - 2;
+  const enemyMainY = (3 / 32) * 330 + 34;
+  const playerMainY = (29 / 32) * 330 - 34;
+  const leftX = (2.5 / 18) * 520;
+  const rightX = (15.5 / 18) * 520;
+  const midX = 260;
+
   return `
-  <svg class="arena-map" viewBox="0 0 520 500" role="img" aria-label="Arena preview: your blue towers at the bottom, Vex's red towers at the top, a river in the middle, and two bridges.">
+  <svg class="arena-map" viewBox="0 0 520 330" role="img" aria-label="Arena preview: your blue towers at the bottom, Vex's red towers at the top, a river across the middle with two bridges far apart, and an 18 by 32 tile grid.">
     <defs>
       <linearGradient id="${id('enemy')}" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" stop-color="#371a1d"/>
@@ -92,141 +141,88 @@ export function arenaMapSvg(): string {
         <stop offset="0" stop-color="#38bdf8" stop-opacity=".4"/>
         <stop offset="1" stop-color="#38bdf8" stop-opacity="0"/>
       </radialGradient>
-      <filter id="map-blur" x="-60%" y="-60%" width="220%" height="220%">
-        <feGaussianBlur stdDeviation="5"/>
-      </filter>
       <linearGradient id="${id('footer')}" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" stop-color="#071013" stop-opacity="0"/>
-        <stop offset=".45" stop-color="#071013" stop-opacity=".86"/>
-        <stop offset="1" stop-color="#071013" stop-opacity=".98"/>
+        <stop offset="1" stop-color="#071013" stop-opacity=".9"/>
       </linearGradient>
+      <filter id="map-blur" x="-60%" y="-60%" width="220%" height="220%">
+        <feGaussianBlur stdDeviation="4"/>
+      </filter>
     </defs>
 
-    <rect width="520" height="500" fill="#081316"/>
-    <rect x="0" y="0" width="520" height="220" fill="url(#${id('enemy')})"/>
-    <rect x="0" y="260" width="520" height="240" fill="url(#${id('player')})"/>
+    <rect width="520" height="330" fill="#081316"/>
+    <rect x="0" y="0" width="520" height="${riverTop.toFixed(1)}" fill="url(#${id('enemy')})"/>
+    <rect x="0" y="${riverBottom.toFixed(1)}" width="520" height="${(330 - riverBottom).toFixed(1)}" fill="url(#${id('player')})"/>
 
-    <circle cx="260" cy="74" r="142" fill="url(#${id('redglow')})"/>
-    <circle cx="260" cy="392" r="154" fill="url(#${id('blueglow')})"/>
+    <ellipse cx="${midX}" cy="${enemyMainY - 14}" rx="150" ry="62" fill="url(#${id('redglow')})"/>
+    <ellipse cx="${midX}" cy="${playerMainY + 10}" rx="156" ry="62" fill="url(#${id('blueglow')})"/>
+
+    <g stroke="#ffffff" stroke-opacity=".055" stroke-width="1">${gridLines.join('')}</g>
 
     <g fill="none" stroke-linecap="round">
-      <circle cx="260" cy="74" r="76" stroke="#f87171" stroke-opacity=".14" stroke-width="1.5"/>
-      <circle cx="260" cy="74" r="92" stroke="#f87171" stroke-opacity=".07" stroke-width="1.2"/>
-      <circle cx="260" cy="392" r="82" stroke="#38bdf8" stroke-opacity=".16" stroke-width="1.5"/>
-      <circle cx="260" cy="392" r="100" stroke="#38bdf8" stroke-opacity=".08" stroke-width="1.2"/>
-      <path d="M28 42 L58 54 L52 76 L76 92" stroke="#ff8a5c" stroke-opacity=".42" stroke-width="2"/>
-      <path d="M28 42 L58 54 L52 76 L76 92" stroke="#180b0a" stroke-opacity=".55" stroke-width="5"/>
-      <path d="M492 42 L466 56 L470 78 L446 94" stroke="#ff8a5c" stroke-opacity=".36" stroke-width="2"/>
-      <path d="M38 458 L64 442 L60 420 L82 404" stroke="#38bdf8" stroke-opacity=".36" stroke-width="2"/>
-      <path d="M38 458 L64 442 L60 420 L82 404" stroke="#04131a" stroke-opacity=".55" stroke-width="5"/>
-      <path d="M484 452 L460 438 L462 418 L442 402" stroke="#38bdf8" stroke-opacity=".3" stroke-width="2"/>
-      <path d="M180 186 L198 176 L204 158" stroke="#ff8a5c" stroke-opacity=".28" stroke-width="1.6"/>
-      <path d="M342 188 L326 176 L324 158" stroke="#38bdf8" stroke-opacity=".26" stroke-width="1.6"/>
+      <circle cx="${midX}" cy="${enemyMainY - 20}" r="58" stroke="#f87171" stroke-opacity=".14" stroke-width="1.5"/>
+      <circle cx="${midX}" cy="${enemyMainY - 20}" r="74" stroke="#f87171" stroke-opacity=".07" stroke-width="1.2"/>
+      <circle cx="${midX}" cy="${playerMainY + 6}" r="62" stroke="#38bdf8" stroke-opacity=".16" stroke-width="1.5"/>
+      <circle cx="${midX}" cy="${playerMainY + 6}" r="80" stroke="#38bdf8" stroke-opacity=".08" stroke-width="1.2"/>
+      <path d="M22 30 L44 42 L38 62 L58 76" stroke="#ff8a5c" stroke-opacity=".42" stroke-width="2"/>
+      <path d="M22 30 L44 42 L38 62 L58 76" stroke="#180b0a" stroke-opacity=".55" stroke-width="5"/>
+      <path d="M498 34 L476 46 L480 66 L460 80" stroke="#ff8a5c" stroke-opacity=".36" stroke-width="2"/>
+      <path d="M30 300 L52 286 L48 266 L68 252" stroke="#38bdf8" stroke-opacity=".36" stroke-width="2"/>
+      <path d="M30 300 L52 286 L48 266 L68 252" stroke="#04131a" stroke-opacity=".55" stroke-width="5"/>
+      <path d="M492 296 L470 284 L472 264 L452 250" stroke="#38bdf8" stroke-opacity=".3" stroke-width="2"/>
     </g>
 
-    <g stroke="#ffffff" stroke-opacity=".045" stroke-width="1.4" stroke-linecap="round">
-      <path d="M42 106 L70 116"/>
-      <path d="M430 108 L462 96"/>
-      <path d="M168 52 L192 62"/>
-      <path d="M334 46 L360 38"/>
-      <path d="M52 362 L82 350"/>
-      <path d="M438 356 L470 368"/>
-      <path d="M166 450 L188 442"/>
-      <path d="M338 456 L362 468"/>
-      <path d="M62 190 L82 200"/>
-      <path d="M448 296 L470 286"/>
+    <g stroke="#ffffff" stroke-opacity=".05" stroke-width="1.3" stroke-linecap="round">
+      <path d="M150 40 L170 48"/><path d="M346 44 L368 36"/><path d="M196 110 L214 102"/>
+      <path d="M318 112 L338 120"/><path d="M148 196 L166 188"/><path d="M352 200 L372 208"/>
+      <path d="M156 282 L176 274"/><path d="M342 286 L362 294"/>
     </g>
 
-    <!-- River -->
-    <rect x="0" y="220" width="520" height="40" fill="url(#${id('river')})"/>
-    <path class="map-wave map-wave--a" d="M0 233 Q 26 228 52 233 T 104 233 T 156 233 T 208 233 T 260 233 T 312 233 T 364 233 T 416 233 T 468 233 T 520 233" fill="none" stroke="#7dd3fc" stroke-opacity=".28" stroke-width="1.5"/>
-    <path class="map-wave map-wave--b" d="M0 248 Q 26 253 52 248 T 104 248 T 156 248 T 208 248 T 260 248 T 312 248 T 364 248 T 416 248 T 468 248 T 520 248" fill="none" stroke="#a5f3fc" stroke-opacity=".2" stroke-width="1.4"/>
-    <rect x="0" y="216" width="520" height="5" fill="#243a3e"/>
-    <rect x="0" y="259" width="520" height="5" fill="#243a3e"/>
-    <line x1="0" y1="220" x2="520" y2="220" stroke="#a7d2d6" stroke-opacity=".32"/>
-    <line x1="0" y1="260" x2="520" y2="260" stroke="#a7d2d6" stroke-opacity=".32"/>
+    <!-- River band: rows 15 to 17 of 32 -->
+    <rect x="0" y="${riverTop.toFixed(1)}" width="520" height="${(riverBottom - riverTop).toFixed(1)}" fill="url(#${id('river')})"/>
+    <path class="map-wave map-wave--a" d="M0 ${(riverTop + 6).toFixed(1)} Q 26 ${(riverTop + 1).toFixed(1)} 52 ${(riverTop + 6).toFixed(1)} T 104 ${(riverTop + 6).toFixed(1)} T 156 ${(riverTop + 6).toFixed(1)} T 208 ${(riverTop + 6).toFixed(1)} T 260 ${(riverTop + 6).toFixed(1)} T 312 ${(riverTop + 6).toFixed(1)} T 364 ${(riverTop + 6).toFixed(1)} T 416 ${(riverTop + 6).toFixed(1)} T 468 ${(riverTop + 6).toFixed(1)} T 520 ${(riverTop + 6).toFixed(1)}" fill="none" stroke="#7dd3fc" stroke-opacity=".3" stroke-width="1.5"/>
+    <path class="map-wave map-wave--b" d="M0 ${(riverBottom - 5).toFixed(1)} Q 26 ${riverBottom.toFixed(1)} 52 ${(riverBottom - 5).toFixed(1)} T 104 ${(riverBottom - 5).toFixed(1)} T 156 ${(riverBottom - 5).toFixed(1)} T 208 ${(riverBottom - 5).toFixed(1)} T 260 ${(riverBottom - 5).toFixed(1)} T 312 ${(riverBottom - 5).toFixed(1)} T 364 ${(riverBottom - 5).toFixed(1)} T 416 ${(riverBottom - 5).toFixed(1)} T 468 ${(riverBottom - 5).toFixed(1)} T 520 ${(riverBottom - 5).toFixed(1)}" fill="none" stroke="#a5f3fc" stroke-opacity=".2" stroke-width="1.4"/>
+    <rect x="0" y="${(riverTop - 3).toFixed(1)}" width="520" height="4" fill="#243a3e"/>
+    <rect x="0" y="${riverBottom.toFixed(1)}" width="520" height="4" fill="#243a3e"/>
+    <line x1="0" y1="${riverTop.toFixed(1)}" x2="520" y2="${riverTop.toFixed(1)}" stroke="#a7d2d6" stroke-opacity=".32"/>
+    <line x1="0" y1="${riverBottom.toFixed(1)}" x2="520" y2="${riverBottom.toFixed(1)}" stroke="#a7d2d6" stroke-opacity=".32"/>
 
-    <!-- Bridges -->
-    <g transform="translate(126 0)">
-      <rect x="-35" y="208" width="70" height="64" rx="7" fill="#020708" opacity=".55"/>
-      <rect x="-36" y="202" width="72" height="12" rx="5" fill="#24393d" stroke="#8fb6b9" stroke-opacity=".35"/>
-      <rect x="-36" y="266" width="72" height="12" rx="5" fill="#24393d" stroke="#8fb6b9" stroke-opacity=".35"/>
-      <rect x="-30" y="210" width="60" height="60" rx="6" fill="#4b3527" stroke="#e0b684" stroke-opacity=".45" stroke-width="1.3"/>
-      <g stroke="#1b120d" stroke-opacity=".55" stroke-width="1.4">
-        <line x1="-27" y1="220" x2="27" y2="220"/>
-        <line x1="-27" y1="230" x2="27" y2="230"/>
-        <line x1="-27" y1="240" x2="27" y2="240"/>
-        <line x1="-27" y1="250" x2="27" y2="250"/>
-        <line x1="-27" y1="260" x2="27" y2="260"/>
-      </g>
-      <g stroke="#f0c896" stroke-opacity=".25" stroke-width="1">
-        <line x1="-25" y1="222" x2="25" y2="222"/>
-        <line x1="-25" y1="232" x2="25" y2="232"/>
-        <line x1="-25" y1="242" x2="25" y2="242"/>
-        <line x1="-25" y1="252" x2="25" y2="252"/>
-      </g>
-      <rect x="-33" y="212" width="5" height="56" rx="2.5" fill="#1a120e"/>
-      <rect x="28" y="212" width="5" height="56" rx="2.5" fill="#1a120e"/>
-      <line x1="-30.5" y1="215" x2="-30.5" y2="265" stroke="#e8c08f" stroke-opacity=".55"/>
-      <line x1="30.5" y1="215" x2="30.5" y2="265" stroke="#e8c08f" stroke-opacity=".55"/>
-    </g>
-    <g transform="translate(394 0)">
-      <rect x="-35" y="208" width="70" height="64" rx="7" fill="#020708" opacity=".55"/>
-      <rect x="-36" y="202" width="72" height="12" rx="5" fill="#24393d" stroke="#8fb6b9" stroke-opacity=".35"/>
-      <rect x="-36" y="266" width="72" height="12" rx="5" fill="#24393d" stroke="#8fb6b9" stroke-opacity=".35"/>
-      <rect x="-30" y="210" width="60" height="60" rx="6" fill="#4b3527" stroke="#e0b684" stroke-opacity=".45" stroke-width="1.3"/>
-      <g stroke="#1b120d" stroke-opacity=".55" stroke-width="1.4">
-        <line x1="-27" y1="220" x2="27" y2="220"/>
-        <line x1="-27" y1="230" x2="27" y2="230"/>
-        <line x1="-27" y1="240" x2="27" y2="240"/>
-        <line x1="-27" y1="250" x2="27" y2="250"/>
-        <line x1="-27" y1="260" x2="27" y2="260"/>
-      </g>
-      <g stroke="#f0c896" stroke-opacity=".25" stroke-width="1">
-        <line x1="-25" y1="222" x2="25" y2="222"/>
-        <line x1="-25" y1="232" x2="25" y2="232"/>
-        <line x1="-25" y1="242" x2="25" y2="242"/>
-        <line x1="-25" y1="252" x2="25" y2="252"/>
-      </g>
-      <rect x="-33" y="212" width="5" height="56" rx="2.5" fill="#1a120e"/>
-      <rect x="28" y="212" width="5" height="56" rx="2.5" fill="#1a120e"/>
-      <line x1="-30.5" y1="215" x2="-30.5" y2="265" stroke="#e8c08f" stroke-opacity=".55"/>
-      <line x1="30.5" y1="215" x2="30.5" y2="265" stroke="#e8c08f" stroke-opacity=".55"/>
-    </g>
+    <!-- Bridges far apart, left and right -->
+    ${bridges.map((bridge) => bridgeSvg(bridge.x)).join('')}
 
     <!-- Lane guides -->
-    <g fill="none" stroke-linecap="round" stroke-dasharray="3 8" stroke-width="2">
-      <path d="M126 196 L126 172" stroke="#f87171" stroke-opacity=".5"/>
-      <path d="M394 196 L394 172" stroke="#f87171" stroke-opacity=".5"/>
-      <path d="M126 294 L126 342" stroke="#38bdf8" stroke-opacity=".5"/>
-      <path d="M394 294 L394 342" stroke="#38bdf8" stroke-opacity=".5"/>
+    <g fill="none" stroke-linecap="round" stroke-dasharray="3 7" stroke-width="2">
+      <path d="M${leftX.toFixed(1)} ${(riverTop - 16).toFixed(1)} L${leftX.toFixed(1)} ${(enemySideY + 26).toFixed(1)}" stroke="#f87171" stroke-opacity=".5"/>
+      <path d="M${rightX.toFixed(1)} ${(riverTop - 16).toFixed(1)} L${rightX.toFixed(1)} ${(enemySideY + 26).toFixed(1)}" stroke="#f87171" stroke-opacity=".5"/>
+      <path d="M${leftX.toFixed(1)} ${(riverBottom + 16).toFixed(1)} L${leftX.toFixed(1)} ${(playerSideY - 26).toFixed(1)}" stroke="#38bdf8" stroke-opacity=".5"/>
+      <path d="M${rightX.toFixed(1)} ${(riverBottom + 16).toFixed(1)} L${rightX.toFixed(1)} ${(playerSideY - 26).toFixed(1)}" stroke="#38bdf8" stroke-opacity=".5"/>
     </g>
 
     <!-- Enemy towers -->
-    <g transform="translate(260 74) scale(0.92)">${previewTower('enemy', true)}</g>
-    <g transform="translate(126 150) scale(0.72)">${previewTower('enemy', false)}</g>
-    <g transform="translate(394 150) scale(0.72)">${previewTower('enemy', false)}</g>
+    <g transform="translate(${midX} ${enemyMainY.toFixed(1)}) scale(0.62)">${previewTower('enemy', true)}</g>
+    <g transform="translate(${leftX.toFixed(1)} ${enemySideY.toFixed(1)}) scale(0.5)">${previewTower('enemy', false)}</g>
+    <g transform="translate(${rightX.toFixed(1)} ${enemySideY.toFixed(1)}) scale(0.5)">${previewTower('enemy', false)}</g>
 
     <!-- Player towers -->
-    <g transform="translate(126 318) scale(0.72)">${previewTower('player', false)}</g>
-    <g transform="translate(394 318) scale(0.72)">${previewTower('player', false)}</g>
-    <g transform="translate(260 390) scale(0.92)">${previewTower('player', true)}</g>
+    <g transform="translate(${leftX.toFixed(1)} ${playerSideY.toFixed(1)}) scale(0.5)">${previewTower('player', false)}</g>
+    <g transform="translate(${rightX.toFixed(1)} ${playerSideY.toFixed(1)}) scale(0.5)">${previewTower('player', false)}</g>
+    <g transform="translate(${midX} ${playerMainY.toFixed(1)}) scale(0.62)">${previewTower('player', true)}</g>
 
-    <!-- Small color-coded card tokens moving up the lanes -->
+    <!-- Small color-coded card tokens on the lanes -->
     <g class="map-token map-token--orange">
-      <circle cx="120" cy="338" r="6" fill="#FF8A4C" stroke="#38bdf8" stroke-width="2.5"/>
-      <circle cx="120" cy="334" r="2" fill="#fff" opacity=".5"/>
+      <circle cx="${(leftX - 8).toFixed(1)}" cy="${(playerSideY - 36).toFixed(1)}" r="5.5" fill="#FF8A4C" stroke="#38bdf8" stroke-width="2.4"/>
+      <circle cx="${(leftX - 8).toFixed(1)}" cy="${(playerSideY - 40).toFixed(1)}" r="2" fill="#fff" opacity=".5"/>
     </g>
     <g class="map-token map-token--purple">
-      <circle cx="400" cy="342" r="6" fill="#A78BFA" stroke="#38bdf8" stroke-width="2.5"/>
-      <circle cx="400" cy="338" r="2" fill="#fff" opacity=".5"/>
+      <circle cx="${(rightX + 8).toFixed(1)}" cy="${(playerSideY - 34).toFixed(1)}" r="5.5" fill="#A78BFA" stroke="#38bdf8" stroke-width="2.4"/>
+      <circle cx="${(rightX + 8).toFixed(1)}" cy="${(playerSideY - 38).toFixed(1)}" r="2" fill="#fff" opacity=".5"/>
     </g>
     <g class="map-token map-token--gold">
-      <circle cx="124" cy="180" r="7" fill="#F5C518" stroke="#f87171" stroke-width="2.5"/>
-      <circle cx="124" cy="176" r="2.2" fill="#fff" opacity=".55"/>
+      <circle cx="${(leftX + 4).toFixed(1)}" cy="${(enemySideY + 34).toFixed(1)}" r="6" fill="#F5C518" stroke="#f87171" stroke-width="2.4"/>
+      <circle cx="${(leftX + 4).toFixed(1)}" cy="${(enemySideY + 30).toFixed(1)}" r="2.2" fill="#fff" opacity=".55"/>
     </g>
 
-    <rect x="0" y="438" width="520" height="62" fill="url(#${id('footer')})"/>
+    <rect x="0" y="298" width="520" height="32" fill="url(#${id('footer')})"/>
   </svg>
   `;
 }

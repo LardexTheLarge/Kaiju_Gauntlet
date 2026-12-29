@@ -1,10 +1,9 @@
 import {
-  ALL_CARD_IDS,
   CARDS,
   CARD_TYPE_LABEL,
   MATCH,
-  OPPONENT,
   getCard,
+  getCardQuickStats,
   getCardStatLines,
   isCardId,
   isCompleteDeck,
@@ -12,15 +11,19 @@ import {
   type CardId,
 } from './game/data';
 import { BattleSession, type BattleCallbacks } from './ui/battle';
+import { cardArt } from './ui/card-art';
 import { arenaMapSvg } from './ui/illustrations';
-import { icon, logoMark } from './ui/icons';
+import { icon } from './ui/icons';
 
 type TabId = 'battle' | 'decks';
 
 interface AppState {
   tab: TabId;
   slot1: CardId[];
-  inspectedCardId: CardId;
+  /** True while the game-mode page (Practice / PvP / Ranked PvP) is open. */
+  modePage: boolean;
+  /** Card whose small dropdown (Add/Remove + Info) is open in the deck tab. */
+  openCardId: CardId | null;
 }
 
 const STORAGE_KEY = 'kaiju-gauntlet-demo-v1';
@@ -65,12 +68,6 @@ export class App {
   private readonly onRootClick = (event: MouseEvent): void => {
     this.handleRootClick(event);
   };
-  private readonly onRootPointerOver = (event: Event): void => {
-    this.handleInspectEvent(event);
-  };
-  private readonly onRootFocusIn = (event: FocusEvent): void => {
-    this.handleInspectEvent(event);
-  };
   private readonly onWindowKeyDown = (event: KeyboardEvent): void => {
     this.handleWindowKeyDown(event);
   };
@@ -80,12 +77,11 @@ export class App {
     this.state = {
       tab: 'battle',
       slot1: loadSavedDeck(),
-      inspectedCardId: ALL_CARD_IDS[0],
+      modePage: false,
+      openCardId: null,
     };
 
     this.root.addEventListener('click', this.onRootClick);
-    this.root.addEventListener('pointerover', this.onRootPointerOver);
-    this.root.addEventListener('focusin', this.onRootFocusIn);
     window.addEventListener('keydown', this.onWindowKeyDown);
 
     this.renderShell();
@@ -114,35 +110,45 @@ export class App {
   }
 
   private shellTemplate(): string {
-    const ready = this.isDeckReady();
-    const count = this.state.slot1.length;
     const tab = this.state.tab;
     return `
       <div class="app-shell" data-tab="${tab}">
-        <header class="app-bar">
-          <button type="button" class="brand" data-action="tab" data-tab="battle" aria-label="Kaiju Gauntlet — Battle">
-            ${logoMark(30)}
-            <span class="brand-name">Kaiju Gauntlet</span>
-          </button>
-          <nav class="tabs" aria-label="Main">
-            <button type="button" class="tab ${tab === 'battle' ? 'is-active' : ''}" data-action="tab" data-tab="battle" ${tab === 'battle' ? 'aria-current="page"' : ''}>Battle</button>
-            <button type="button" class="tab ${tab === 'decks' ? 'is-active' : ''}" data-action="tab" data-tab="decks" ${tab === 'decks' ? 'aria-current="page"' : ''}>
-              Deck
-              <span class="tab-count ${ready ? 'is-ready' : ''}" data-tab-count>${count}/${MATCH.deckSize}</span>
-            </button>
-          </nav>
-        </header>
         <main class="main" id="main">
-          ${tab === 'battle' ? this.battleMenuMarkup() : this.decksViewMarkup()}
+          ${tab === 'battle' ? (this.state.modePage ? this.modePageMarkup() : this.battleMenuMarkup()) : this.decksViewMarkup()}
         </main>
+        ${this.bottomNavMarkup()}
         <div class="shell-toast" id="shell-toast" role="status" aria-live="polite"></div>
         <div class="modal-layer" id="modal-layer" hidden></div>
       </div>
     `;
   }
 
+  private bottomNavMarkup(): string {
+    const tab = this.state.tab;
+    const lockedTab = `
+      <button type="button" class="nav-tab nav-tab--locked" data-action="locked" aria-label="Locked tab">
+        ${icon('lock')}
+      </button>`;
+    return `
+      <nav class="bottom-nav" aria-label="Main">
+        ${lockedTab}
+        <button type="button" class="nav-tab ${tab === 'decks' ? 'is-active' : ''}" data-action="tab" data-tab="decks" ${tab === 'decks' ? 'aria-current="page"' : ''} aria-label="Deck">
+          ${icon('cards')}
+          <span>Deck</span>
+        </button>
+        <button type="button" class="nav-tab ${tab === 'battle' ? 'is-active' : ''}" data-action="tab" data-tab="battle" ${tab === 'battle' ? 'aria-current="page"' : ''} aria-label="Battle">
+          ${icon('swords')}
+          <span>Battle</span>
+        </button>
+        ${lockedTab}
+        ${lockedTab}
+        ${lockedTab}
+      </nav>
+    `;
+  }
+
   // ---------------------------------------------------------------------------
-  // Battle menu tab
+  // Battle tab: menu and game-mode page
   // ---------------------------------------------------------------------------
 
   private deckPipsMarkup(): string {
@@ -164,43 +170,68 @@ export class App {
   private battleMenuMarkup(): string {
     const ready = this.isDeckReady();
     const count = this.state.slot1.length;
-    const state = ready ? 'Ready' : `${count}/${MATCH.deckSize}`;
     return `
-      <section class="view menu-view" aria-labelledby="menu-title">
-        <div class="menu-head">
-          <h1 class="menu-title" id="menu-title">Kaiju <span>Gauntlet</span></h1>
-          <p class="menu-sub">Solo match · vs ${OPPONENT.shortName}</p>
-        </div>
+      <section class="view menu-view" aria-label="Battle">
+        <div class="menu-card">
+          <div class="menu-art">${arenaMapSvg()}</div>
 
-        <div class="menu-art">${arenaMapSvg()}</div>
-
-        <div class="battle-deck ${ready ? 'is-ready' : ''}">
-          <div class="battle-deck__row">
-            <span class="battle-deck__label">Battle Deck</span>
-            <span class="battle-deck__state">${state}</span>
+          <div class="battle-deck ${ready ? 'is-ready' : ''}">
+            <div class="battle-deck__row">
+              <span class="battle-deck__label">Battle Deck</span>
+              <span class="battle-deck__state">${ready ? 'Ready' : `${count}/${MATCH.deckSize}`}</span>
+            </div>
+            <div class="deck-pips" aria-hidden="true">${this.deckPipsMarkup()}</div>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="tab" data-tab="decks">
+              ${icon('cards')}
+              <span>${ready ? 'Edit Deck' : 'Build Deck'}</span>
+            </button>
           </div>
-          <div class="deck-pips" aria-hidden="true">${this.deckPipsMarkup()}</div>
-          <button type="button" class="btn btn-ghost btn-sm" data-action="tab" data-tab="decks">
-            ${icon('cards')}
-            <span>${ready ? 'Edit Deck' : 'Build Deck'}</span>
-          </button>
+
+          <div class="menu-actions">
+            <button
+              type="button"
+              class="btn btn-primary btn-start"
+              data-action="start-battle"
+              ${ready ? '' : 'disabled aria-disabled="true"'}
+            >
+              ${icon(ready ? 'play' : 'lock')}
+              <span>Start Battle</span>
+            </button>
+            <button type="button" class="btn btn-mode" data-action="open-modes" aria-label="Game mode: Practice">
+              ${icon('swords')}
+              <span class="btn-mode__text"><small>Mode</small><strong>Practice</strong></span>
+            </button>
+          </div>
         </div>
+      </section>
+    `;
+  }
 
-        <button
-          type="button"
-          class="btn btn-primary btn-start"
-          data-action="start-battle"
-          ${ready ? '' : 'disabled aria-disabled="true"'}
-        >
-          ${icon(ready ? 'play' : 'lock')}
-          <span>Start Battle</span>
-        </button>
+  private modePageMarkup(): string {
+    return `
+      <section class="view modes-view" aria-labelledby="modes-title">
+        <header class="view-head">
+          <button type="button" class="btn btn-ghost btn-sm btn-back" data-action="close-modes" aria-label="Back to Battle">
+            ${icon('arrowLeft')}
+            <span>Back</span>
+          </button>
+          <h1 id="modes-title">Game Mode</h1>
+        </header>
 
-        <div class="rule-chips" aria-label="Match rules">
-          <span class="chip">${icon('clock')} 3:00 + 1:00</span>
-          <span class="chip">${icon('bolt')} 2× at 2:00</span>
-          <span class="chip">${icon('bolt')} 3× overtime</span>
-          <span class="chip">${icon('target')} Break main tower</span>
+        <div class="mode-list" role="group" aria-label="Game modes">
+          <button type="button" class="mode-card mode-card--active" data-action="close-modes" aria-pressed="true">
+            <span class="mode-card__icon">${icon('swords')}</span>
+            <span class="mode-card__text"><strong>Practice</strong><small>Selected</small></span>
+            <span class="mode-card__mark">${icon('check')}</span>
+          </button>
+          <button type="button" class="mode-card mode-card--locked" data-action="locked" aria-label="PvP, locked">
+            <span class="mode-card__icon">${icon('lock')}</span>
+            <span class="mode-card__text"><strong>PvP</strong></span>
+          </button>
+          <button type="button" class="mode-card mode-card--locked" data-action="locked" aria-label="Ranked PvP, locked">
+            <span class="mode-card__icon">${icon('lock')}</span>
+            <span class="mode-card__text"><strong>Ranked PvP</strong></span>
+          </button>
         </div>
       </section>
     `;
@@ -213,12 +244,10 @@ export class App {
   private decksViewMarkup(): string {
     const count = this.state.slot1.length;
     const ready = this.isDeckReady();
-    const inspected = getCard(this.state.inspectedCardId);
     return `
       <section class="view decks-view" aria-labelledby="decks-title">
         <header class="view-head">
           <h1 id="decks-title">Deck Builder</h1>
-          <span class="count-badge" id="deck-count">${count}/${MATCH.deckSize}</span>
         </header>
 
         <div class="slot-row" role="group" aria-label="Deck slots">
@@ -235,10 +264,10 @@ export class App {
           ${[2, 3, 4].map((slot) => this.lockedSlotMarkup(slot)).join('')}
         </div>
 
-        <section class="panel" id="deck-panel" tabindex="-1" aria-labelledby="deck-panel-title">
+        <section class="panel panel--deck" id="deck-panel" tabindex="-1" aria-labelledby="deck-panel-title">
           <div class="panel-head">
-            <h2 id="deck-panel-title">Deck Slot 1</h2>
-            <button type="button" class="btn-ghost btn-sm" data-action="clear-deck" ${count === 0 ? 'disabled' : ''}>
+            <h2 id="deck-panel-title">${icon('cards')}<span>Deck</span></h2>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="clear-deck" ${count === 0 ? 'disabled' : ''}>
               ${icon('trash')}
               <span>Clear</span>
             </button>
@@ -246,19 +275,12 @@ export class App {
           <div class="deck-grid" id="deck-grid">${this.deckGridMarkup()}</div>
         </section>
 
-        <section class="panel" aria-labelledby="cards-title">
+        <section class="panel panel--cards" aria-labelledby="cards-title">
           <div class="panel-head">
-            <h2 id="cards-title">Cards</h2>
-            <span class="panel-note">Tap to add or remove</span>
+            <h2 id="cards-title"><span>Cards</span></h2>
           </div>
-          <div class="collection-grid">
-            ${CARDS.map((card) => this.collectionItemMarkup(card)).join('')}
-          </div>
+          <div class="collection-grid" id="cards-grid">${this.collectionMarkup()}</div>
         </section>
-
-        <aside class="inspector" id="inspector" style="--card-color:${inspected.color};--card-ink:${inspected.ink}" aria-label="Card details" aria-live="polite">
-          ${this.inspectorMarkup(inspected)}
-        </aside>
       </section>
     `;
   }
@@ -275,12 +297,11 @@ export class App {
   }
 
   private slotMainInnerMarkup(): string {
-    const count = this.state.slot1.length;
     const ready = this.isDeckReady();
     return `
       <span class="slot-tile__top">
         <span>Slot 1</span>
-        <span class="slot-tile__state">${ready ? icon('check') : `${count}/${MATCH.deckSize}`}</span>
+        <span class="slot-tile__state">${ready ? icon('check') : ''}</span>
       </span>
       <span class="slot-pips" aria-hidden="true">${this.deckPipsMarkup()}</span>
     `;
@@ -304,78 +325,90 @@ export class App {
     `;
   }
 
+  private cardFaceMarkup(card: CardDefinition): string {
+    return `
+      <span class="game-card card-face" style="--card-color:${card.color};--card-ink:${card.ink}" aria-hidden="true">
+        ${cardArt(card)}
+        <span class="card-face__shade" aria-hidden="true"></span>
+        <span class="game-card__cost">${card.cost}</span>
+        <span class="game-card__name">${card.name}</span>
+      </span>
+    `;
+  }
+
+  private cardTileMarkup(card: CardDefinition): string {
+    const open = this.state.openCardId === card.id;
+    const quick = getCardQuickStats(card)
+      .map((stat) => `<span><b>${stat.label}</b> ${stat.value}</span>`)
+      .join('');
+    return `
+      <button
+        type="button"
+        class="card-tile ${open ? 'is-open' : ''}"
+        data-action="card-menu"
+        data-card-id="${card.id}"
+        aria-expanded="${open}"
+        aria-label="${card.name}, ${CARD_TYPE_LABEL[card.type]}, costs ${card.cost} Energy. Open options."
+      >
+        ${this.cardFaceMarkup(card)}
+        <span class="card-quick" aria-hidden="true">${quick}</span>
+      </button>
+    `;
+  }
+
+  private cardDropdownMarkup(card: CardDefinition): string {
+    const inDeck = this.state.slot1.includes(card.id);
+    return `
+      <div class="card-dropdown" role="group" aria-label="${card.name} options">
+        <div class="card-dropdown__info">
+          <strong>${card.name}</strong>
+          <span>${CARD_TYPE_LABEL[card.type]} · ${card.cost} Energy</span>
+        </div>
+        <button
+          type="button"
+          class="btn btn-sm ${inDeck ? 'btn-danger' : 'btn-primary'}"
+          data-action="toggle-card"
+          data-card-id="${card.id}"
+        >
+          ${icon(inDeck ? 'trash' : 'plus')}
+          <span>${inDeck ? 'Remove' : 'Add'}</span>
+        </button>
+        <button type="button" class="btn btn-sm btn-ghost" data-action="card-info" data-card-id="${card.id}">
+          ${icon('info')}
+          <span>Info</span>
+        </button>
+      </div>
+    `;
+  }
+
   private deckGridMarkup(): string {
-    const slots: string[] = [];
+    const parts: string[] = [];
     for (let index = 0; index < MATCH.deckSize; index += 1) {
       const cardId = this.state.slot1[index];
       if (!cardId) {
-        slots.push(
+        parts.push(
           `<div class="deck-slot deck-slot--empty" aria-label="Empty deck slot ${index + 1}"><span>${index + 1}</span></div>`,
         );
         continue;
       }
       const card = getCard(cardId);
-      const inspected = this.state.inspectedCardId === card.id;
-      slots.push(
-        `<button
-          type="button"
-          class="game-card deck-card ${inspected ? 'is-inspected' : ''}"
-          data-action="remove-card"
-          data-card-id="${card.id}"
-          data-inspect-id="${card.id}"
-          style="--card-color:${card.color};--card-ink:${card.ink}"
-          aria-label="Remove ${card.name} from the deck"
-        >
-          <span class="deck-card__remove" aria-hidden="true">${icon('close')}</span>
-          <span class="game-card__cost" aria-hidden="true">${card.cost}</span>
-          <span class="game-card__name">${card.name}</span>
-        </button>`,
-      );
+      parts.push(this.cardTileMarkup(card));
+      if (this.state.openCardId === card.id) parts.push(this.cardDropdownMarkup(card));
     }
-    return slots.join('');
+    return parts.join('');
   }
 
-  private collectionItemMarkup(card: CardDefinition): string {
-    const inDeck = this.state.slot1.includes(card.id);
-    const inspected = this.state.inspectedCardId === card.id;
-    const action = inDeck ? 'Remove' : 'Add';
-    const preposition = inDeck ? 'from' : 'to';
-    return `
-      <button
-        type="button"
-        class="collection-item ${inDeck ? 'is-in-deck' : ''} ${inspected ? 'is-inspected' : ''}"
-        data-action="toggle-card"
-        data-card-id="${card.id}"
-        data-inspect-id="${card.id}"
-        aria-pressed="${inDeck}"
-        aria-label="${action} ${card.name} ${preposition} the deck. ${CARD_TYPE_LABEL[card.type]}, costs ${card.cost} Energy."
-      >
-        <span class="game-card collection-card" style="--card-color:${card.color};--card-ink:${card.ink}" aria-hidden="true">
-          <span class="collection-badge">${icon('check')}</span>
-          <span class="game-card__cost">${card.cost}</span>
-          <span class="game-card__name">${card.name}</span>
-        </span>
-      </button>
-    `;
-  }
-
-  private inspectorMarkup(card: CardDefinition): string {
-    const stats = getCardStatLines(card)
-      .map((line) => `<div class="stat-cell"><dt>${line.label}</dt><dd>${line.value}</dd></div>`)
-      .join('');
-    return `
-      <div class="inspector-head">
-        <span class="type-pill">
-          <i aria-hidden="true"></i>${CARD_TYPE_LABEL[card.type]}
-        </span>
-        <h2 id="inspector-name">${card.name}</h2>
-        <span class="inspector-cost" aria-label="Costs ${card.cost} Energy">${card.cost}</span>
-      </div>
-      <p class="inspector-desc">${card.description}</p>
-      <dl class="stats-grid">
-        ${stats}
-      </dl>
-    `;
+  private collectionMarkup(): string {
+    const available = CARDS.filter((card) => !this.state.slot1.includes(card.id));
+    if (available.length === 0) {
+      return '<p class="cards-empty">More cards coming soon.</p>';
+    }
+    const parts: string[] = [];
+    for (const card of available) {
+      parts.push(this.cardTileMarkup(card));
+      if (this.state.openCardId === card.id) parts.push(this.cardDropdownMarkup(card));
+    }
+    return parts.join('');
   }
 
   // ---------------------------------------------------------------------------
@@ -387,8 +420,20 @@ export class App {
     const target = event.target as HTMLElement | null;
     if (!target) return;
     const actionElement = target.closest<HTMLElement>('[data-action]');
+    const action = actionElement?.dataset.action;
+
+    // Clicking anywhere else closes an open card dropdown.
+    const insideDropdown = Boolean(target.closest('.card-dropdown'));
+    if (
+      this.state.tab === 'decks' &&
+      this.state.openCardId !== null &&
+      !insideDropdown &&
+      action !== 'card-menu'
+    ) {
+      this.closeCardDropdown(false);
+    }
+
     if (!actionElement) return;
-    const action = actionElement.dataset.action;
 
     switch (action) {
       case 'tab': {
@@ -400,16 +445,38 @@ export class App {
         this.startBattle();
         break;
       }
-      case 'toggle-card': {
-        const id = actionElement.dataset.cardId;
-        if (isCardId(id)) this.toggleCard(id);
+      case 'open-modes': {
+        this.openModePage();
         break;
       }
-      case 'remove-card': {
+      case 'close-modes': {
+        this.closeModePage();
+        break;
+      }
+      case 'card-menu': {
+        const id = actionElement.dataset.cardId;
+        if (isCardId(id)) this.toggleCardMenu(id);
+        break;
+      }
+      case 'toggle-card': {
         const id = actionElement.dataset.cardId;
         if (isCardId(id)) {
+          this.state.openCardId = null;
           this.toggleCard(id);
-          this.focusCollectionCard(id);
+        }
+        break;
+      }
+      case 'card-info': {
+        const id = actionElement.dataset.cardId;
+        if (isCardId(id)) this.openInfoModal(getCard(id));
+        break;
+      }
+      case 'modal-toggle-card': {
+        const id = actionElement.dataset.cardId;
+        this.closeModal();
+        if (isCardId(id)) {
+          this.state.openCardId = null;
+          this.toggleCard(id);
         }
         break;
       }
@@ -421,9 +488,9 @@ export class App {
         this.focusBuilder();
         break;
       }
+      case 'locked':
       case 'locked-slot': {
-        const slot = Number(actionElement.dataset.slot ?? '2');
-        this.openLockedModal(slot);
+        this.openWipModal();
         break;
       }
       case 'modal-close': {
@@ -434,30 +501,17 @@ export class App {
         if (target === actionElement) this.closeModal();
         break;
       }
-      case 'use-slot-1': {
-        this.closeModal();
-        this.focusBuilder();
-        break;
-      }
       default:
         break;
     }
-  }
-
-  private handleInspectEvent(event: Event): void {
-    if (this.battle || this.state.tab !== 'decks') return;
-    const target = event.target as HTMLElement | null;
-    if (!target) return;
-    const cardElement = target.closest<HTMLElement>('[data-inspect-id]');
-    if (!cardElement) return;
-    const id = cardElement.dataset.inspectId;
-    if (isCardId(id)) this.inspectCard(id);
   }
 
   private selectTab(tab: TabId): void {
     if (this.battle) return;
     this.closeModal();
     this.state.tab = tab;
+    this.state.modePage = false;
+    this.state.openCardId = null;
     this.renderShell();
     const main = this.root.querySelector<HTMLElement>('#main');
     if (main) main.scrollTop = 0;
@@ -465,16 +519,33 @@ export class App {
   }
 
   private focusActiveTab(): void {
-    const tab = this.root.querySelector<HTMLElement>('.tab.is-active');
+    const tab = this.root.querySelector<HTMLElement>('.nav-tab.is-active');
     tab?.focus({ preventScroll: true });
   }
 
-  private focusCollectionCard(cardId: CardId): void {
+  private focusCardTile(cardId: CardId): void {
     window.requestAnimationFrame(() => {
-      const button = this.root.querySelector<HTMLElement>(
-        `.collection-item[data-card-id="${cardId}"]`,
-      );
+      const button = this.root.querySelector<HTMLElement>(`.card-tile[data-card-id="${cardId}"]`);
       button?.focus({ preventScroll: true });
+    });
+  }
+
+  private openModePage(): void {
+    this.state.modePage = true;
+    this.state.openCardId = null;
+    this.renderShell();
+    window.requestAnimationFrame(() => {
+      const practice = this.root.querySelector<HTMLElement>('.mode-card--active');
+      practice?.focus({ preventScroll: true });
+    });
+  }
+
+  private closeModePage(): void {
+    this.state.modePage = false;
+    this.renderShell();
+    window.requestAnimationFrame(() => {
+      const tab = this.root.querySelector<HTMLElement>('.nav-tab.is-active');
+      tab?.focus({ preventScroll: true });
     });
   }
 
@@ -488,11 +559,34 @@ export class App {
     panel.classList.add('is-flashing');
   }
 
-  private inspectCard(id: CardId): void {
-    if (this.state.inspectedCardId === id) return;
-    this.state.inspectedCardId = id;
-    this.refreshInspector();
-    this.refreshInspectHighlights();
+  private toggleCardMenu(id: CardId): void {
+    this.state.openCardId = this.state.openCardId === id ? null : id;
+    this.refreshDeckView();
+    if (this.state.openCardId === id) {
+      window.requestAnimationFrame(() => {
+        const button = this.root.querySelector<HTMLElement>(
+          `.card-dropdown [data-action="toggle-card"]`,
+        );
+        button?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        button?.focus({ preventScroll: true });
+      });
+    } else {
+      this.focusCardTile(id);
+    }
+  }
+
+  private closeCardDropdown(restoreFocus: boolean): void {
+    const id = this.state.openCardId;
+    if (id === null) return;
+    this.state.openCardId = null;
+    this.refreshDeckView();
+    if (!restoreFocus) return;
+    window.requestAnimationFrame(() => {
+      const button = this.root.querySelector<HTMLElement>(
+        `.card-tile[data-card-id="${id}"]`,
+      );
+      button?.focus({ preventScroll: true });
+    });
   }
 
   private toggleCard(id: CardId): void {
@@ -502,14 +596,16 @@ export class App {
 
     if (existing >= 0) {
       slot.splice(existing, 1);
-    } else {
+    } else if (slot.length < MATCH.deckSize) {
       slot.push(id);
+    } else {
+      return;
     }
 
     this.state.slot1 = slot;
-    this.state.inspectedCardId = id;
     this.persist();
-    this.refreshDeckUi();
+    this.refreshDeckView();
+    this.focusCardTile(id);
 
     const ready = this.isDeckReady();
     if (ready && !wasReady) {
@@ -522,15 +618,20 @@ export class App {
   private clearDeck(): void {
     if (this.state.slot1.length === 0) return;
     this.state.slot1 = [];
+    this.state.openCardId = null;
     this.persist();
-    this.refreshDeckUi();
+    this.refreshDeckView();
+    window.requestAnimationFrame(() => {
+      this.root
+        .querySelector<HTMLElement>('#cards-grid .card-tile')
+        ?.focus({ preventScroll: true });
+    });
     this.showShellToast('Deck cleared.');
-    this.focusCollectionCard(ALL_CARD_IDS[0]);
   }
 
-  private refreshDeckUi(): void {
-    const count = this.state.slot1.length;
+  private refreshDeckView(): void {
     const ready = this.isDeckReady();
+    const count = this.state.slot1.length;
 
     const slotMain = this.root.querySelector<HTMLButtonElement>('#slot-main');
     if (slotMain) {
@@ -539,78 +640,28 @@ export class App {
       slotMain.setAttribute('aria-label', this.slot1AriaLabel());
     }
 
-    this.root.querySelectorAll<HTMLButtonElement>('.collection-item').forEach((button) => {
-      const id = button.dataset.cardId;
-      if (!isCardId(id)) return;
-      const card = getCard(id);
-      const inDeck = this.state.slot1.includes(id);
-      button.classList.toggle('is-in-deck', inDeck);
-      button.setAttribute('aria-pressed', String(inDeck));
-      button.setAttribute(
-        'aria-label',
-        `${inDeck ? 'Remove' : 'Add'} ${card.name} ${inDeck ? 'from' : 'to'} the deck. ${CARD_TYPE_LABEL[card.type]}, costs ${card.cost} Energy.`,
-      );
-    });
-
     const deckGrid = this.root.querySelector<HTMLElement>('#deck-grid');
     if (deckGrid) deckGrid.innerHTML = this.deckGridMarkup();
 
-    const deckCount = this.root.querySelector<HTMLElement>('#deck-count');
-    if (deckCount) deckCount.textContent = `${count}/${MATCH.deckSize}`;
+    const cardsGrid = this.root.querySelector<HTMLElement>('#cards-grid');
+    if (cardsGrid) cardsGrid.innerHTML = this.collectionMarkup();
 
     const clearButton = this.root.querySelector<HTMLButtonElement>('[data-action="clear-deck"]');
     if (clearButton) clearButton.disabled = count === 0;
-
-    const tabCount = this.root.querySelector<HTMLElement>('[data-tab-count]');
-    if (tabCount) {
-      tabCount.textContent = `${count}/${MATCH.deckSize}`;
-      tabCount.classList.toggle('is-ready', ready);
-    }
-
-    this.refreshInspector();
-    this.refreshInspectHighlights();
-  }
-
-  private refreshInspector(): void {
-    const inspector = this.root.querySelector<HTMLElement>('#inspector');
-    if (!inspector) return;
-    const card = getCard(this.state.inspectedCardId);
-    inspector.style.setProperty('--card-color', card.color);
-    inspector.style.setProperty('--card-ink', card.ink);
-    inspector.innerHTML = this.inspectorMarkup(card);
-  }
-
-  private refreshInspectHighlights(): void {
-    this.root.querySelectorAll<HTMLElement>('[data-inspect-id]').forEach((element) => {
-      element.classList.toggle(
-        'is-inspected',
-        element.dataset.inspectId === this.state.inspectedCardId,
-      );
-    });
   }
 
   // ---------------------------------------------------------------------------
-  // Locked slot modal
+  // Modals: card info and "Work in progress" for locked buttons
   // ---------------------------------------------------------------------------
 
-  private openLockedModal(slot: number): void {
+  private showModal(inner: string, focusSelector: string): void {
     const layer = this.root.querySelector<HTMLElement>('#modal-layer');
     if (!layer) return;
     this.modalReturnFocus =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     layer.innerHTML = `
       <div class="modal-backdrop" data-action="modal-backdrop">
-        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-body">
-          <button type="button" class="modal-close" data-action="modal-close" aria-label="Close">
-            ${icon('close')}
-          </button>
-          <span class="modal-icon" aria-hidden="true">${icon('lock')}</span>
-          <h2 id="modal-title">Slot ${slot} is locked</h2>
-          <p id="modal-body">The demo uses Slot 1 only.</p>
-          <button type="button" class="btn btn-primary modal-action" data-action="use-slot-1">
-            <span>Go to Slot 1</span>
-          </button>
-        </div>
+        ${inner}
       </div>
     `;
     layer.hidden = false;
@@ -618,9 +669,67 @@ export class App {
     window.requestAnimationFrame(() => {
       if (!this.modalOpen) return;
       layer.classList.add('is-visible');
-      const primary = layer.querySelector<HTMLButtonElement>('[data-action="use-slot-1"]');
-      primary?.focus({ preventScroll: true });
+      const target = layer.querySelector<HTMLButtonElement>(focusSelector);
+      target?.focus({ preventScroll: true });
     });
+  }
+
+  private openWipModal(): void {
+    this.showModal(
+      `
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-body">
+          <button type="button" class="modal-close" data-action="modal-close" aria-label="Close">
+            ${icon('close')}
+          </button>
+          <span class="modal-icon" aria-hidden="true">${icon('lock')}</span>
+          <h2 id="modal-title">Work in progress</h2>
+          <p id="modal-body">This feature is not ready yet.</p>
+          <button type="button" class="btn btn-primary modal-action" data-action="modal-close">
+            <span>OK</span>
+          </button>
+        </div>
+      `,
+      '.modal-action',
+    );
+  }
+
+  private openInfoModal(card: CardDefinition): void {
+    const inDeck = this.state.slot1.includes(card.id);
+    const stats = getCardStatLines(card)
+      .map((line) => `<div class="stat-cell"><dt>${line.label}</dt><dd>${line.value}</dd></div>`)
+      .join('');
+    this.showModal(
+      `
+        <div class="modal-card modal-card--info" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+          <button type="button" class="modal-close" data-action="modal-close" aria-label="Close">
+            ${icon('close')}
+          </button>
+          <div class="info-hero" style="--card-color:${card.color};--card-ink:${card.ink}">
+            ${cardArt(card)}
+            <span class="card-face__shade" aria-hidden="true"></span>
+            <span class="game-card__cost" aria-hidden="true">${card.cost}</span>
+            <span class="game-card__name" id="modal-title">${card.name}</span>
+          </div>
+          <div class="info-head">
+            <span class="type-pill"><i aria-hidden="true"></i>${CARD_TYPE_LABEL[card.type]}</span>
+          </div>
+          <p class="info-desc">${card.description}</p>
+          <dl class="stats-grid">
+            ${stats}
+          </dl>
+          <button
+            type="button"
+            class="btn ${inDeck ? 'btn-danger' : 'btn-primary'} modal-action"
+            data-action="modal-toggle-card"
+            data-card-id="${card.id}"
+          >
+            ${icon(inDeck ? 'trash' : 'plus')}
+            <span>${inDeck ? 'Remove' : 'Add'}</span>
+          </button>
+        </div>
+      `,
+      '.modal-action',
+    );
   }
 
   private closeModal(): void {
@@ -638,7 +747,13 @@ export class App {
   }
 
   private handleWindowKeyDown(event: KeyboardEvent): void {
-    if (!this.modalOpen) return;
+    if (!this.modalOpen) {
+      if (event.key === 'Escape' && this.state.openCardId !== null) {
+        event.preventDefault();
+        this.closeCardDropdown(true);
+      }
+      return;
+    }
     if (event.key === 'Escape') {
       event.preventDefault();
       this.closeModal();
@@ -699,7 +814,7 @@ export class App {
 
   private startBattle(): void {
     if (!this.isDeckReady()) {
-      this.showShellToast('Deck needs 8 cards.');
+      this.showShellToast(`Deck needs ${MATCH.deckSize} cards.`);
       return;
     }
     this.createBattle([...this.state.slot1]);
@@ -717,6 +832,8 @@ export class App {
     this.battle?.destroy();
     this.battle = null;
     this.state.tab = 'battle';
+    this.state.modePage = false;
+    this.state.openCardId = null;
     this.renderShell();
     window.requestAnimationFrame(() => this.focusActiveTab());
   }

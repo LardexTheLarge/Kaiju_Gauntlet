@@ -821,7 +821,7 @@ export class MatchEngine {
             fromY: unit.y,
             toX: target.x,
             toY: target.y,
-            ranged: unit.range >= 60,
+            ranged: unit.range >= ARENA.rangedAttackMin,
           });
           if (target.kind === 'unit') {
             this.damageUnit(target.entity as UnitEntity, unit.damage, 'unit');

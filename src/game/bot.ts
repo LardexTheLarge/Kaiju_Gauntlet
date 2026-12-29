@@ -1,6 +1,7 @@
 import {
   AI_TUNING,
   ARENA,
+  TILE,
   getCard,
   type CardDefinition,
   type UnitKind,
@@ -113,7 +114,7 @@ export class BattleBot {
   /** Player units that are close to the river, on a bridge, or already on our half. */
   private threats(playerUnits: UnitEntity[]): UnitEntity[] {
     return playerUnits
-      .filter((unit) => unit.kind !== 'totem' && unit.y < ARENA.riverBottom + 74)
+      .filter((unit) => unit.kind !== 'totem' && unit.y < ARENA.riverBottom + TILE * 2)
       .sort((a, b) => a.y - b.y);
   }
 
@@ -276,10 +277,10 @@ export class BattleBot {
     primary: UnitEntity,
     style: DefenderChoice,
   ): BotMove {
-    const offset = style === 'sniper' ? 56 : style === 'totem' ? 24 : 34;
+    const offset = style === 'sniper' ? TILE * 2 : style === 'totem' ? TILE * 0.75 : TILE * 1.1;
     const yMax = ARENA.riverTop - ARENA.deployRiverPadding;
-    const x = clamp(primary.x, ARENA.bounds.left + 24, ARENA.bounds.right - 24);
-    const y = clamp(primary.y - offset, ARENA.bounds.top + 24, yMax);
+    const x = clamp(primary.x, ARENA.bounds.left + TILE * 0.75, ARENA.bounds.right - TILE * 0.75);
+    const y = clamp(primary.y - offset, ARENA.bounds.top + TILE * 0.75, yMax);
     return { handIndex: entry.handIndex, x, y };
   }
 
@@ -287,9 +288,9 @@ export class BattleBot {
     const lane = this.chooseAttackLane();
     const bridge = ARENA.bridges.find((candidate) => candidate.id === lane) ?? ARENA.bridges[0];
     const kind = entry.card.unit?.kind;
-    const jitter = (this.rng() - 0.5) * 36;
-    const x = clamp(bridge.x + jitter, ARENA.bounds.left + 30, ARENA.bounds.right - 30);
-    const y = kind === 'sniper' ? 230 : 246;
+    const jitter = (this.rng() - 0.5) * TILE * 0.75;
+    const x = clamp(bridge.x + jitter, ARENA.bounds.left + TILE * 0.9, ARENA.bounds.right - TILE * 0.9);
+    const y = kind === 'sniper' ? TILE * 13.5 : TILE * 14;
     return { handIndex: entry.handIndex, x, y };
   }
 
@@ -321,8 +322,8 @@ export class BattleBot {
   }
 
   private riftTowerX(tower: TowerEntity): number {
-    const offset = tower.slot === 'left' ? 16 : tower.slot === 'right' ? -16 : 0;
-    return clamp(tower.x + offset, ARENA.bounds.left + 20, ARENA.bounds.right - 20);
+    const offset = tower.slot === 'left' ? TILE * 0.5 : tower.slot === 'right' ? -TILE * 0.5 : 0;
+    return clamp(tower.x + offset, ARENA.bounds.left + TILE * 0.6, ARENA.bounds.right - TILE * 0.6);
   }
 
   // ---------------------------------------------------------------------------
@@ -333,8 +334,8 @@ export class BattleBot {
     // Player units advance up the arena (toward smaller y).
     const y = unit.y - unit.speed * leadSeconds;
     return {
-      x: clamp(unit.x, ARENA.bounds.left + 14, ARENA.bounds.right - 14),
-      y: clamp(y, ARENA.bounds.top + 14, ARENA.bounds.bottom - 14),
+      x: clamp(unit.x, ARENA.bounds.left + TILE * 0.45, ARENA.bounds.right - TILE * 0.45),
+      y: clamp(y, ARENA.bounds.top + TILE * 0.45, ARENA.bounds.bottom - TILE * 0.45),
     };
   }
 
@@ -347,14 +348,14 @@ export class BattleBot {
     const meteor = meteorConfig();
     const predicted = targets.map((unit) => ({
       unit,
-      point: this.predictPosition(unit, 0.32),
+      point: this.predictPosition(unit, 0.45),
     }));
 
     let best: BlastSpot | null = null;
     for (const anchor of anchors) {
       const anchorPoint =
         predicted.find((entry) => entry.unit.id === anchor.id)?.point ??
-        this.predictPosition(anchor, 0.32);
+        this.predictPosition(anchor, 0.45);
       let count = 0;
       let value = 0;
       let singleHp = 0;
@@ -395,14 +396,14 @@ export class BattleBot {
     const radius = riftConfig().radius;
     const predicted = targets.map((unit) => ({
       unit,
-      point: this.predictPosition(unit, 0.15),
+      point: this.predictPosition(unit, 0.2),
     }));
 
     let best: RiftCluster | null = null;
     for (const anchor of anchors) {
       const anchorPoint =
         predicted.find((entry) => entry.unit.id === anchor.id)?.point ??
-        this.predictPosition(anchor, 0.15);
+        this.predictPosition(anchor, 0.2);
       const inside = predicted.filter(
         ({ unit, point }) =>
           distance(anchorPoint.x, anchorPoint.y, point.x, point.y) <= radius + unit.radius * 0.2,
@@ -415,8 +416,8 @@ export class BattleBot {
         { x: 0, y: 0 },
       );
       best = {
-        x: clamp(sum.x / inside.length, ARENA.bounds.left + 20, ARENA.bounds.right - 20),
-        y: clamp(sum.y / inside.length, ARENA.bounds.top + 20, ARENA.bounds.bottom - 20),
+        x: clamp(sum.x / inside.length, ARENA.bounds.left + TILE * 0.6, ARENA.bounds.right - TILE * 0.6),
+        y: clamp(sum.y / inside.length, ARENA.bounds.top + TILE * 0.6, ARENA.bounds.bottom - TILE * 0.6),
         count: inside.length,
       };
     }
@@ -444,8 +445,8 @@ export class BattleBot {
       if (hurtCount === 0) continue;
       if (!best || healable > best.healable) {
         best = {
-          x: clamp(anchor.x, ARENA.bounds.left + 20, ARENA.bounds.right - 20),
-          y: clamp(anchor.y, ARENA.bounds.top + 20, ARENA.bounds.bottom - 20),
+          x: clamp(anchor.x, ARENA.bounds.left + TILE * 0.6, ARENA.bounds.right - TILE * 0.6),
+          y: clamp(anchor.y, ARENA.bounds.top + TILE * 0.6, ARENA.bounds.bottom - TILE * 0.6),
           hurtCount,
           missing,
           healable,

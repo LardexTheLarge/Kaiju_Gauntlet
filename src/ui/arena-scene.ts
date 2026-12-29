@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ARENA, TOWERS, getCard, type CardId, type Team } from '../game/data';
+import { ARENA, getCard, type CardId, type Team } from '../game/data';
 import type {
   BattleEvent,
   MatchEngine,
@@ -7,7 +7,7 @@ import type {
   TowerEntity,
   UnitEntity,
 } from '../game/engine';
-import { canPlaceCardAt } from '../game/pathing';
+import { canPlaceCardAt, snapToTile } from '../game/pathing';
 import { createRng } from '../game/rng';
 
 export interface ArenaBridge {
@@ -267,27 +267,40 @@ export class ArenaScene extends Phaser.Scene {
     });
 
     // Soft territory glows under the towers.
-    g.fillStyle(0x4c2427, 0.32);
-    g.fillEllipse(500, 120, 460, 190);
-    g.fillStyle(0x421f22, 0.26);
-    g.fillEllipse(236, 204, 280, 170);
-    g.fillEllipse(764, 204, 280, 170);
-
-    g.fillStyle(0x12384a, 0.36);
-    g.fillEllipse(500, 520, 480, 180);
-    g.fillStyle(0x103447, 0.28);
-    g.fillEllipse(236, 416, 290, 170);
-    g.fillEllipse(764, 416, 290, 170);
+    const tile = ARENA.tile;
+    const tp = ARENA.towerPositions;
+    for (const team of ['enemy', 'player'] as Team[]) {
+      const mainPos = tp[team].main;
+      g.fillStyle(team === 'enemy' ? 0x4c2427 : 0x12384a, team === 'enemy' ? 0.32 : 0.36);
+      g.fillEllipse(mainPos.x, mainPos.y, W * 0.82, tile * 7.5);
+      for (const slot of ['left', 'right'] as const) {
+        const pos = tp[team][slot];
+        g.fillStyle(team === 'enemy' ? 0x421f22 : 0x103447, team === 'enemy' ? 0.26 : 0.28);
+        g.fillEllipse(pos.x, pos.y, tile * 8.5, tile * 5.2);
+      }
+    }
 
     // Faint ward rings around main towers.
-    g.lineStyle(1.5, TEAM_PALETTES.enemy.primary, 0.08);
-    g.strokeCircle(500, 120, 132);
-    g.lineStyle(1, TEAM_PALETTES.enemy.primary, 0.05);
-    g.strokeCircle(500, 120, 152);
-    g.lineStyle(1.5, TEAM_PALETTES.player.primary, 0.09);
-    g.strokeCircle(500, 520, 132);
-    g.lineStyle(1, TEAM_PALETTES.player.primary, 0.055);
-    g.strokeCircle(500, 520, 152);
+    for (const team of ['enemy', 'player'] as Team[]) {
+      const p = TEAM_PALETTES[team];
+      const mainPos = tp[team].main;
+      g.lineStyle(1.5, p.primary, team === 'enemy' ? 0.08 : 0.09);
+      g.strokeCircle(mainPos.x, mainPos.y, tile * 4.2);
+      g.lineStyle(1, p.primary, 0.05);
+      g.strokeCircle(mainPos.x, mainPos.y, tile * 4.9);
+    }
+
+    // Placement grid: one line per tile, a little stronger every 4 tiles.
+    for (let col = 0; col <= ARENA.cols; col += 1) {
+      const x = col * tile;
+      g.lineStyle(1, 0xbfe6ee, col % 4 === 0 ? 0.075 : 0.04);
+      g.lineBetween(x, 10, x, H - 10);
+    }
+    for (let row = 0; row <= ARENA.rows; row += 1) {
+      const y = row * tile;
+      g.lineStyle(1, 0xbfe6ee, row % 4 === 0 ? 0.075 : 0.04);
+      g.lineBetween(10, y, W - 10, y);
+    }
 
     // Scattered stone etchings, kept away from tower bases and bridge mouths.
     const towerPoints: Array<{ x: number; y: number }> = [
@@ -295,13 +308,15 @@ export class ArenaScene extends Phaser.Scene {
       ...Object.values(ARENA.towerPositions.player),
     ];
     const rng = createRng(0x0c0ffee);
-    for (let i = 0; i < 70; i += 1) {
-      const x = 34 + rng() * (W - 68);
+    for (let i = 0; i < 90; i += 1) {
+      const x = 24 + rng() * (W - 48);
       const topHalf = i % 2 === 0;
-      const y = topHalf ? 22 + rng() * 236 : 346 + rng() * 248;
-      const nearTower = towerPoints.some((p) => Math.hypot(p.x - x, p.y - y) < 88);
+      const y = topHalf
+        ? 22 + rng() * (ARENA.riverTop - 44)
+        : ARENA.riverBottom + 22 + rng() * (H - ARENA.riverBottom - 44);
+      const nearTower = towerPoints.some((p) => Math.hypot(p.x - x, p.y - y) < 70);
       if (nearTower) continue;
-      const length = 10 + rng() * 30;
+      const length = 8 + rng() * 18;
       const angle = (rng() - 0.5) * 1.1;
       const x2 = x + Math.cos(angle) * length;
       const y2 = y + Math.sin(angle) * length;
@@ -313,91 +328,25 @@ export class ArenaScene extends Phaser.Scene {
     }
 
     // Lava cracks on the enemy half and tide cracks on the player half.
-    const cracks: Array<{ points: Array<[number, number]>; team: Team }> = [
-      {
-        team: 'enemy',
-        points: [
-          [42, 58],
-          [78, 76],
-          [72, 104],
-          [108, 124],
-          [102, 148],
-        ],
-      },
-      {
-        team: 'enemy',
-        points: [
-          [958, 68],
-          [922, 92],
-          [928, 118],
-          [892, 140],
-          [902, 166],
-        ],
-      },
-      {
-        team: 'enemy',
-        points: [
-          [336, 132],
-          [360, 112],
-          [356, 86],
-        ],
-      },
-      {
-        team: 'enemy',
-        points: [
-          [652, 158],
-          [676, 138],
-          [688, 108],
-        ],
-      },
-      {
-        team: 'player',
-        points: [
-          [46, 558],
-          [80, 540],
-          [88, 512],
-          [116, 492],
-        ],
-      },
-      {
-        team: 'player',
-        points: [
-          [954, 548],
-          [918, 532],
-          [914, 504],
-          [884, 486],
-        ],
-      },
-      {
-        team: 'player',
-        points: [
-          [338, 500],
-          [360, 476],
-          [356, 452],
-          [376, 434],
-        ],
-      },
-      {
-        team: 'player',
-        points: [
-          [654, 462],
-          [676, 484],
-          [690, 512],
-        ],
-      },
-      {
-        team: 'player',
-        points: [
-          [500, 588],
-          [514, 568],
-          [508, 548],
-        ],
-      },
-    ];
-    for (const crack of cracks) {
-      const glowColor = crack.team === 'enemy' ? 0xff7a45 : 0x38bdf8;
-      strokePoly(g, crack.points, 0x070d0f, 0.65, 4, false);
-      strokePoly(g, crack.points, glowColor, crack.team === 'enemy' ? 0.34 : 0.22, 1.4, false);
+    const crackRng = createRng(0x5eedc0de);
+    for (let i = 0; i < 10; i += 1) {
+      const team: Team = i % 2 === 0 ? 'enemy' : 'player';
+      const minY = team === 'enemy' ? 24 : ARENA.riverBottom + 24;
+      const maxY = team === 'enemy' ? ARENA.riverTop - 24 : H - 24;
+      let cx = 28 + crackRng() * (W - 56);
+      let cy = minY + crackRng() * (maxY - minY);
+      const nearTower = towerPoints.some((p) => Math.hypot(p.x - cx, p.y - cy) < 66);
+      if (nearTower) continue;
+      const points: Array<[number, number]> = [[cx, cy]];
+      const segments = 3 + Math.floor(crackRng() * 3);
+      for (let s = 0; s < segments; s += 1) {
+        cx = clamp(cx + (crackRng() - 0.5) * 44, 16, W - 16);
+        cy = clamp(cy + (crackRng() - 0.5) * 40, minY, maxY);
+        points.push([cx, cy]);
+      }
+      const glowColor = team === 'enemy' ? 0xff7a45 : 0x38bdf8;
+      strokePoly(g, points, 0x070d0f, 0.65, 4, false);
+      strokePoly(g, points, glowColor, team === 'enemy' ? 0.34 : 0.22, 1.4, false);
     }
   }
 
@@ -494,13 +443,15 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   private drawRiverWardStones(g: Phaser.GameObjects.Graphics): void {
+    const W = ARENA.width;
+    const H = ARENA.height;
     const clusters: Array<{ x: number; y: number; team: Team; flip: number }> = [
-      { x: 30, y: 236, team: 'enemy', flip: 1 },
-      { x: 970, y: 236, team: 'enemy', flip: -1 },
-      { x: 30, y: 374, team: 'player', flip: 1 },
-      { x: 970, y: 374, team: 'player', flip: -1 },
-      { x: 58, y: 584, team: 'player', flip: 1 },
-      { x: 942, y: 584, team: 'player', flip: -1 },
+      { x: 36, y: ARENA.riverTop - 44, team: 'enemy', flip: 1 },
+      { x: W - 36, y: ARENA.riverTop - 44, team: 'enemy', flip: -1 },
+      { x: 36, y: ARENA.riverBottom + 46, team: 'player', flip: 1 },
+      { x: W - 36, y: ARENA.riverBottom + 46, team: 'player', flip: -1 },
+      { x: 58, y: H - 40, team: 'player', flip: 1 },
+      { x: W - 58, y: H - 40, team: 'player', flip: -1 },
     ];
     for (const c of clusters) {
       const p = TEAM_PALETTES[c.team];
@@ -630,11 +581,11 @@ export class ArenaScene extends Phaser.Scene {
       g.fillCircle(x + length + 3, y, 1.3);
     }
 
-    // Ripple arcs on the open water between the bridges.
+    // Ripple arcs on the open water in the middle, between the two bridges.
     for (let i = 0; i < 4; i += 1) {
-      const rx = 420 + i * 55 + Math.sin(this.clock * 0.6 + i) * 9;
-      const ry = top + 18 + (i % 2) * 14;
-      const radius = 18 + ((this.clock * 8 + i * 14) % 30);
+      const rx = ARENA.width / 2 - 60 + i * 40 + Math.sin(this.clock * 0.6 + i) * 6;
+      const ry = top + 22 + (i % 2) * 18;
+      const radius = 8 + ((this.clock * 8 + i * 14) % 17);
       g.lineStyle(1, 0x7dd3fc, 0.12 - ((this.clock + i) % 2) * 0.02);
       g.beginPath();
       g.arc(rx, ry, radius, 0.15, 1.25, false);
@@ -740,36 +691,62 @@ export class ArenaScene extends Phaser.Scene {
     const card = getCard(cardId);
     const spell = card.spell;
     const pulse = 0.5 + 0.5 * Math.sin(time * 4.2);
+    const tile = ARENA.tile;
+    const W = ARENA.width;
+    const H = ARENA.height;
+    const b = ARENA.bounds;
 
-    if (!spell) {
-      const b = ARENA.bounds;
-      const minY = ARENA.riverBottom + ARENA.deployRiverPadding;
-      const height = b.bottom - minY;
-      g.fillStyle(TEAM_PALETTES.player.primary, 0.045 + pulse * 0.018);
-      g.fillRoundedRect(b.left, minY, b.right - b.left, height, 16);
-      g.lineStyle(2, TEAM_PALETTES.player.line, 0.32 + pulse * 0.12);
-      g.strokeRoundedRect(b.left, minY, b.right - b.left, height, 16);
-
-      // Short dashed line along the river-side boundary.
-      const dashY = minY - 10;
-      for (let x = b.left + 18; x < b.right - 18; x += 26) {
-        g.lineStyle(2, TEAM_PALETTES.player.line, 0.28);
-        g.lineBetween(x, dashY, Math.min(x + 12, b.right - 18), dashY);
+    // Stronger tile grid while a card is selected, with the legal tiles lit.
+    for (let row = 0; row < ARENA.rows; row += 1) {
+      for (let col = 0; col < ARENA.cols; col += 1) {
+        const cx = (col + 0.5) * tile;
+        const cy = (row + 0.5) * tile;
+        const inBounds = cx >= b.left && cx <= b.right && cy >= b.top && cy <= b.bottom;
+        if (!inBounds || !canPlaceCardAt(card, 'player', cx, cy)) continue;
+        g.fillStyle(TEAM_PALETTES.player.primary, 0.05 + pulse * 0.02);
+        g.fillRect(col * tile, row * tile, tile, tile);
       }
     }
+    for (let col = 0; col <= ARENA.cols; col += 1) {
+      const x = col * tile;
+      g.lineStyle(1, TEAM_PALETTES.player.line, 0.1 + pulse * 0.03);
+      g.lineBetween(x, 10, x, H - 10);
+    }
+    for (let row = 0; row <= ARENA.rows; row += 1) {
+      const y = row * tile;
+      g.lineStyle(1, TEAM_PALETTES.player.line, 0.1 + pulse * 0.03);
+      g.lineBetween(10, y, W - 10, y);
+    }
+
+    // Shade the river band so the placement limit is clear.
+    g.fillStyle(0x030b0e, 0.3);
+    g.fillRect(8, ARENA.riverTop, W - 16, ARENA.riverBottom - ARENA.riverTop);
 
     if (!this.hover.inside) return;
-    const hx = this.hover.x;
-    const hy = this.hover.y;
+
+    // Snap the hover point to the center of the tile under the cursor.
+    const snapped = snapToTile(this.hover.x, this.hover.y);
+    const col = Math.floor(snapped.x / tile);
+    const row = Math.floor(snapped.y / tile);
+    const hx = snapped.x;
+    const hy = snapped.y;
     const valid = canPlaceCardAt(card, 'player', hx, hy);
     const cardColor = colorNumber(card.color);
+
+    // Highlight the target tile.
+    g.fillStyle(valid ? cardColor : 0xf87171, 0.18);
+    g.fillRect(col * tile, row * tile, tile, tile);
+    g.lineStyle(2, valid ? cardColor : 0xf87171, 0.95);
+    g.strokeRect(col * tile + 1, row * tile + 1, tile - 2, tile - 2);
+    g.lineStyle(1.2, valid ? 0xffffff : 0xfecaca, 0.45);
+    g.strokeRect(col * tile + 4, row * tile + 4, tile - 8, tile - 8);
 
     if (spell) {
       if (!valid) {
         g.lineStyle(2.5, 0xf87171, 0.9);
-        g.strokeCircle(hx, hy, 24);
-        g.lineBetween(hx - 8, hy - 8, hx + 8, hy + 8);
-        g.lineBetween(hx + 8, hy - 8, hx - 8, hy + 8);
+        g.strokeCircle(hx, hy, 14);
+        g.lineBetween(hx - 7, hy - 7, hx + 7, hy + 7);
+        g.lineBetween(hx + 7, hy - 7, hx - 7, hy + 7);
         return;
       }
       const radius = spell.radius;
@@ -785,7 +762,7 @@ export class ArenaScene extends Phaser.Scene {
         const start = time * 0.7 + (i / 10) * TAU;
         g.lineStyle(2, 0xffffff, 0.5);
         g.beginPath();
-        g.arc(hx, hy, Math.min(radius * 0.45, 34), start, start + 0.35, false);
+        g.arc(hx, hy, Math.min(radius * 0.45, 30), start, start + 0.35, false);
         g.strokePath();
       }
       g.lineStyle(2, 0xffffff, 0.8);
@@ -796,26 +773,23 @@ export class ArenaScene extends Phaser.Scene {
       return;
     }
 
-    const radius = card.building?.radius ?? card.unit?.radius ?? 24;
+    const radius = card.building?.radius ?? card.unit?.radius ?? tile * 0.75;
     if (!valid) {
       g.lineStyle(2.5, 0xf87171, 0.9);
-      g.strokeCircle(hx, hy, radius + 9);
-      g.lineStyle(3, 0xf87171, 0.9);
-      g.lineBetween(hx - 8, hy - 8, hx + 8, hy + 8);
-      g.lineBetween(hx + 8, hy - 8, hx - 8, hy + 8);
+      g.strokeCircle(hx, hy, radius + 6);
       return;
     }
 
     g.fillStyle(0x061013, 0.4);
-    g.fillCircle(hx, hy, radius + 10);
+    g.fillCircle(hx, hy, radius + 7);
     g.fillStyle(cardColor, 0.36);
     g.fillCircle(hx, hy, radius + 1);
     g.lineStyle(2.5, TEAM_PALETTES.player.primary, 0.95);
-    g.strokeCircle(hx, hy, radius + 9);
+    g.strokeCircle(hx, hy, radius + 6);
     g.lineStyle(1.5, 0xffffff, 0.8);
-    g.strokeCircle(hx, hy, radius + 14);
+    g.strokeCircle(hx, hy, radius + 11);
     g.fillStyle(0xffffff, 0.92);
-    g.fillTriangle(hx - 7, hy - radius - 27, hx + 7, hy - radius - 27, hx, hy - radius - 17);
+    g.fillTriangle(hx - 6, hy - radius - 21, hx + 6, hy - radius - 21, hx, hy - radius - 13);
   }
 
   // ---------------------------------------------------------------------------
@@ -1083,38 +1057,38 @@ export class ArenaScene extends Phaser.Scene {
     for (const tower of this.engine.towers) {
       const p = TEAM_PALETTES[tower.team];
       const isMain = tower.slot === 'main';
-      const barW = isMain ? TOWERS.main.radius * 2.1 : TOWERS.side.radius * 2.15;
-      const barY = tower.y - (isMain ? 90 : 74);
-      const labelY = barY - 14;
+      const barW = tower.radius * (isMain ? 2.9 : 2.7);
+      const barY = tower.y - (isMain ? tower.radius * 1.95 : tower.radius * 2.05);
+      const labelY = Math.max(8, barY - 14);
 
       const label = this.add
-        .text(tower.x - barW / 2, labelY, isMain ? 'MAIN TOWER' : 'SIDE TOWER', {
+        .text(tower.x - barW / 2, labelY, isMain ? 'MAIN' : 'SIDE TOWER', {
           fontFamily: 'Manrope Variable, sans-serif',
-          fontSize: '9px',
+          fontSize: '10px',
           fontStyle: 'bold',
           color: p.lightCss,
         })
         .setOrigin(0, 0.5)
         .setDepth(16)
-        .setLetterSpacing(1.1);
+        .setLetterSpacing(0.4);
       label.setShadow(0, 1, '#020607', 2, false, true);
 
       const status = this.add
         .text(tower.x + barW / 2, labelY, '', {
           fontFamily: 'Manrope Variable, sans-serif',
-          fontSize: '9px',
+          fontSize: '10px',
           fontStyle: 'bold',
           color: '#FDE68A',
         })
         .setOrigin(1, 0.5)
         .setDepth(16)
-        .setLetterSpacing(1.1);
+        .setLetterSpacing(0.4);
       status.setShadow(0, 1, '#020607', 2, false, true);
 
       const hp = this.add
         .text(tower.x, barY + 7, String(tower.maxHealth), {
           fontFamily: 'Manrope Variable, sans-serif',
-          fontSize: '10px',
+          fontSize: '12px',
           fontStyle: 'bold',
           color: '#F8FAFC',
           stroke: '#061013',
@@ -1162,8 +1136,8 @@ export class ArenaScene extends Phaser.Scene {
       if (tower.health <= 0) continue;
       const p = TEAM_PALETTES[tower.team];
       const isMain = tower.slot === 'main';
-      const barW = isMain ? TOWERS.main.radius * 2.1 : TOWERS.side.radius * 2.15;
-      const barY = tower.y - (isMain ? 90 : 74);
+      const barW = tower.radius * (isMain ? 2.9 : 2.7);
+      const barY = tower.y - (isMain ? tower.radius * 1.95 : tower.radius * 2.05);
       const barX = tower.x - barW / 2;
       const barH = 13;
       const ratio = clamp(tower.health / tower.maxHealth, 0, 1);
@@ -1273,7 +1247,7 @@ export class ArenaScene extends Phaser.Scene {
     // Attack flash and hit flash.
     if (unit.attackFlash > 0 && !unit.isBuilding) {
       const alpha = clamp(unit.attackFlash / 0.18, 0, 1);
-      if (unit.range >= 60) {
+      if (unit.range >= ARENA.rangedAttackMin) {
         g.fillStyle(0xffffff, alpha * 0.65);
         g.fillCircle(x + fx * r * 0.9, y + fy * r * 0.9, 3.4);
       } else {

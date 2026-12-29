@@ -6,6 +6,7 @@ import {
   CARDS_BY_ID,
   ENERGY,
   MATCH,
+  TILE,
   TOWERS,
   getCardStatLines,
   isCompleteDeck,
@@ -97,6 +98,26 @@ describe('card data and deck rules', () => {
   });
 });
 
+describe('tile grid arena', () => {
+  it('uses an 18 x 32 tile grid with wide tower and bridge spacing', () => {
+    expect(ARENA.cols).toBe(18);
+    expect(ARENA.rows).toBe(32);
+    expect(ARENA.width).toBe(18 * TILE);
+    expect(ARENA.height).toBe(32 * TILE);
+
+    const [leftBridge, rightBridge] = ARENA.bridges;
+    const centerX = ARENA.width / 2;
+    expect(centerX - leftBridge.x).toBeCloseTo(rightBridge.x - centerX, 5);
+
+    const towers = ARENA.towerPositions.player;
+    expect(centerX - towers.left.x).toBeCloseTo(towers.right.x - centerX, 5);
+    // Side towers stand farther apart than the bridges.
+    expect(towers.right.x - towers.left.x).toBeGreaterThan(rightBridge.x - leftBridge.x);
+    // Towers sit far back from the river.
+    expect(towers.left.y - ARENA.riverBottom).toBeGreaterThan(ARENA.riverBottom - ARENA.riverTop);
+  });
+});
+
 describe('opening hand and hidden four-card cycle', () => {
   it('deals 4 cards to hand and 4 unseen cards to the cycle', () => {
     const engine = makeEngine();
@@ -119,7 +140,7 @@ describe('opening hand and hidden four-card cycle', () => {
     engine.hands.player = ['ember-hatchling', 'ironhide-calf', 'spore-sniper', 'shellback-brute'];
     engine.energy.player = 10;
 
-    const result = engine.playCard('player', 0, 500, 440);
+    const result = engine.playCard('player', 0, 288, 700);
     expect(result.ok).toBe(true);
     expect(engine.hands.player).toEqual([
       'ironhide-calf',
@@ -140,7 +161,7 @@ describe('opening hand and hidden four-card cycle', () => {
     // with all eight cards accounted for and no duplicate in hand.
     for (let play = 2; play <= 8; play += 1) {
       engine.energy.player = 10;
-      const played = engine.playCard('player', 0, 500, 440);
+      const played = engine.playCard('player', 0, 288, 700);
       expect(played.ok).toBe(true);
       expect(engine.hands.player).toHaveLength(MATCH.handSize);
       expect(engine.cycles.player).toHaveLength(MATCH.cycleSize);
@@ -264,24 +285,24 @@ describe('card placement and Energy cost', () => {
     const unit = CARDS_BY_ID['ember-hatchling'];
     const totem = CARDS_BY_ID['decoy-totem'];
 
-    expect(canPlaceCardAt(meteor, 'player', 500, 120)).toBe(true);
-    expect(canPlaceCardAt(meteor, 'player', 500, 300)).toBe(true);
-    expect(canPlaceCardAt(meteor, 'enemy', 760, 480)).toBe(true);
-    expect(canPlaceCardAt(unit, 'player', 500, 450)).toBe(true);
-    expect(canPlaceCardAt(unit, 'player', 500, 200)).toBe(false);
-    expect(canPlaceCardAt(unit, 'player', 250, 300)).toBe(false);
-    expect(canPlaceCardAt(unit, 'enemy', 500, 240)).toBe(true);
-    expect(canPlaceCardAt(unit, 'enemy', 500, 450)).toBe(false);
-    expect(canPlaceCardAt(totem, 'player', 500, 330)).toBe(false);
-    expect(canPlaceCardAt(totem, 'enemy', 500, 200)).toBe(true);
-    expect(canPlaceCardAt(unit, 'player', 500, 700)).toBe(false);
+    expect(canPlaceCardAt(meteor, 'player', 288, 150)).toBe(true);
+    expect(canPlaceCardAt(meteor, 'player', 288, 400)).toBe(true);
+    expect(canPlaceCardAt(meteor, 'enemy', 400, 800)).toBe(true);
+    expect(canPlaceCardAt(unit, 'player', 288, 700)).toBe(true);
+    expect(canPlaceCardAt(unit, 'player', 288, 300)).toBe(false);
+    expect(canPlaceCardAt(unit, 'player', 112, 512)).toBe(false);
+    expect(canPlaceCardAt(unit, 'enemy', 288, 300)).toBe(true);
+    expect(canPlaceCardAt(unit, 'enemy', 288, 700)).toBe(false);
+    expect(canPlaceCardAt(totem, 'player', 288, 512)).toBe(false);
+    expect(canPlaceCardAt(totem, 'enemy', 288, 300)).toBe(true);
+    expect(canPlaceCardAt(unit, 'player', 288, 1100)).toBe(false);
   });
 
   it('pays the card cost and refuses a play without enough Energy', () => {
     const engine = makeEngine();
     forceHand(engine, 'player', 'shellback-brute', 5);
 
-    const played = engine.playCard('player', 0, 500, 440);
+    const played = engine.playCard('player', 0, 288, 700);
     expect(played.ok).toBe(true);
     expect(engine.energy.player).toBe(1);
     expect(engine.units.some((unit) => unit.team === 'player' && unit.kind === 'brute')).toBe(true);
@@ -289,7 +310,7 @@ describe('card placement and Energy cost', () => {
     forceHand(engine, 'player', 'ember-hatchling', 1.9);
     const handBeforeFail = [...engine.hands.player];
     const cycleBeforeFail = [...engine.cycles.player];
-    const failed = engine.playCard('player', 0, 500, 440);
+    const failed = engine.playCard('player', 0, 288, 700);
     expect(failed).toEqual({ ok: false, reason: 'not-enough-energy' });
     expect(engine.hands.player).toEqual(handBeforeFail);
     expect(engine.cycles.player).toEqual(cycleBeforeFail);
@@ -300,7 +321,7 @@ describe('card placement and Energy cost', () => {
     const engine = makeEngine();
     forceHand(engine, 'player', 'ember-hatchling', 5);
     const handBefore = [...engine.hands.player];
-    const result = engine.playCard('player', 0, 500, 150);
+    const result = engine.playCard('player', 0, 288, 300);
     expect(result).toEqual({ ok: false, reason: 'invalid-placement' });
     expect(engine.energy.player).toBe(5);
     expect(engine.hands.player).toEqual(handBefore);
@@ -312,13 +333,13 @@ describe('bridges and lanes', () => {
   it('routes a unit around the river and only crosses on a bridge', () => {
     const engine = makeEngine(5);
     forceHand(engine, 'player', 'ironhide-calf', 10);
-    expect(engine.playCard('player', 0, 500, 460).ok).toBe(true);
+    expect(engine.playCard('player', 0, 288, 700).ok).toBe(true);
     const unit = engine.units[0];
     let sawWater = false;
     let reachedEnemyHalf = false;
     let damagedTower = false;
 
-    for (let i = 0; i < 600 && engine.units.includes(unit); i += 1) {
+    for (let i = 0; i < 2400 && engine.units.includes(unit); i += 1) {
       engine.step(0.05);
       if (arenaHalfAt(unit.y) === 'water') {
         sawWater = true;
@@ -338,16 +359,16 @@ describe('bridges and lanes', () => {
 
   it('never returns a waypoint into water outside a bridge', () => {
     const starts = [
-      { x: 500, y: 500 },
-      { x: 900, y: 350 },
-      { x: 100, y: 340 },
-      { x: 236, y: 420 },
+      { x: 288, y: 700 },
+      { x: 520, y: 620 },
+      { x: 60, y: 640 },
+      { x: 112, y: 560 },
     ];
     for (const start of starts) {
       for (const target of [
-        { x: 500, y: 100 },
-        { x: 760, y: 205 },
-        { x: 236, y: 204 },
+        { x: 288, y: 200 },
+        { x: 464, y: 300 },
+        { x: 80, y: 300 },
       ]) {
         let pos = { ...start };
         for (let step = 0; step < 500; step += 1) {
@@ -375,8 +396,8 @@ describe('towers, main tower shield and spells', () => {
   it('protects the main tower until one side tower falls, then exposes it', () => {
     const engine = makeEngine(3);
     forceHand(engine, 'player', 'meteor-call', 10);
-    expect(engine.playCard('player', 0, 500, 100).ok).toBe(true);
-    engine.step(1.0);
+    expect(engine.playCard('player', 0, 288, 96).ok).toBe(true);
+    engine.step(1.5);
     expect(getTower(engine, 'enemy', 'main').health).toBe(TOWERS.main.health);
     expect(engine.damageDealt.player).toBe(0);
     expect(engine.drainEvents().some((event) => event.type === 'shield-blocked')).toBe(true);
@@ -385,8 +406,8 @@ describe('towers, main tower shield and spells', () => {
     getTower(engine, 'enemy', 'left').health = 0;
     expect(engine.isMainExposed('enemy')).toBe(true);
     forceHand(engine, 'player', 'meteor-call', 10);
-    expect(engine.playCard('player', 0, 500, 100).ok).toBe(true);
-    engine.step(1.0);
+    expect(engine.playCard('player', 0, 288, 96).ok).toBe(true);
+    engine.step(1.5);
     const expected = TOWERS.main.health - 540 * 0.35;
     expect(getTower(engine, 'enemy', 'main').health).toBeCloseTo(expected, 5);
     expect(engine.damageDealt.player).toBeCloseTo(189, 5);
@@ -395,16 +416,16 @@ describe('towers, main tower shield and spells', () => {
   it('deals full spell damage to units and reduced damage to side towers', () => {
     const engine = makeEngine(4);
     forceHand(engine, 'enemy', 'ember-hatchling', 10);
-    engine.playCard('enemy', 0, 500, 230);
+    engine.playCard('enemy', 0, 288, 300);
     const hatchling = engine.units.find((unit) => unit.team === 'enemy')!;
     // Move the target to a quiet corner away from towers and hold it still so the delayed blast is deterministic.
-    hatchling.x = 70;
-    hatchling.y = 560;
+    hatchling.x = 200;
+    hatchling.y = 600;
     hatchling.speed = 0;
 
     forceHand(engine, 'player', 'meteor-call', 10);
-    expect(engine.playCard('player', 0, 70, 560).ok).toBe(true);
-    engine.step(0.5);
+    expect(engine.playCard('player', 0, 200, 600).ok).toBe(true);
+    engine.step(1.0);
     expect(hatchling.health).toBe(420); // still inside the visible delay
     engine.step(0.5);
     expect(hatchling.health).toBeLessThanOrEqual(0);
@@ -415,7 +436,7 @@ describe('towers, main tower shield and spells', () => {
     forceHand(engine, 'player', 'meteor-call', 10);
     const enemyLeft = getTower(engine, 'enemy', 'left');
     expect(engine.playCard('player', 0, enemyLeft.x, enemyLeft.y).ok).toBe(true);
-    engine.step(1.0);
+    engine.step(1.5);
     expect(enemyLeft.health).toBeCloseTo(TOWERS.side.health - 189, 5);
     expect(engine.damageDealt.player).toBeCloseTo(189, 5);
   });
@@ -427,36 +448,36 @@ describe('towers, main tower shield and spells', () => {
     getTower(engine, 'enemy', 'left').health = 0;
     forceHand(engine, 'player', 'meteor-call', 10);
     engine.playCard('player', 0, main.x, main.y);
-    engine.step(1.0);
+    engine.step(1.5);
     expect(main.health).toBe(0);
     expect(engine.phase).toBe('ended');
     expect(engine.result).toEqual({ winner: 'player', reason: 'main-tower' });
     // No more card plays are accepted after the match ends.
     forceHand(engine, 'player', 'ember-hatchling', 10);
-    expect(engine.playCard('player', 0, 500, 450)).toEqual({ ok: false, reason: 'match-ended' });
+    expect(engine.playCard('player', 0, 288, 700)).toEqual({ ok: false, reason: 'match-ended' });
   });
 
   it('Rift Toss damages a small circle and drops one Ember Hatchling', () => {
     const engine = makeEngine(8);
     forceHand(engine, 'player', 'rift-toss', 10);
     engine.drainEvents();
-    expect(engine.playCard('player', 0, 500, 430).ok).toBe(true);
+    expect(engine.playCard('player', 0, 288, 700).ok).toBe(true);
     expect(engine.pendingSpells).toHaveLength(1);
-    engine.step(0.5);
+    engine.step(1.0);
     const hatchling = engine.units.find((unit) => unit.team === 'player');
     expect(hatchling?.kind).toBe('hatchling');
     expect(hatchling?.cardId).toBe('ember-hatchling');
     const spawnEvent = engine
       .drainEvents()
       .find((event) => event.type === 'unit-spawned' && event.team === 'player');
-    expect(spawnEvent && spawnEvent.type === 'unit-spawned' ? spawnEvent.x : -1).toBeCloseTo(500, 5);
-    expect(spawnEvent && spawnEvent.type === 'unit-spawned' ? spawnEvent.y : -1).toBeCloseTo(430, 5);
-    expect(Math.hypot((hatchling?.x ?? 0) - 500, (hatchling?.y ?? 0) - 430)).toBeLessThan(20);
+    expect(spawnEvent && spawnEvent.type === 'unit-spawned' ? spawnEvent.x : -1).toBeCloseTo(288, 5);
+    expect(spawnEvent && spawnEvent.type === 'unit-spawned' ? spawnEvent.y : -1).toBeCloseTo(700, 5);
+    expect(Math.hypot((hatchling?.x ?? 0) - 288, (hatchling?.y ?? 0) - 700)).toBeLessThan(60);
 
     // A Rift cast in the river still drops its hatchling on playable ground.
     forceHand(engine, 'player', 'rift-toss', 10);
-    expect(engine.playCard('player', 0, 500, 305).ok).toBe(true);
-    engine.step(0.5);
+    expect(engine.playCard('player', 0, 288, 512).ok).toBe(true);
+    engine.step(1.0);
     const riftHatchlings = engine.units.filter(
       (unit) => unit.team === 'player' && unit.kind === 'hatchling',
     );
@@ -468,17 +489,17 @@ describe('towers, main tower shield and spells', () => {
   it('tower attacks use the side-tower damage values', () => {
     const engine = makeEngine(9);
     forceHand(engine, 'player', 'ironhide-calf', 10);
-    expect(engine.playCard('player', 0, 236, 470).ok).toBe(true);
+    expect(engine.playCard('player', 0, 288, 700).ok).toBe(true);
     const calf = engine.units.find((unit) => unit.team === 'player')!;
     // Move the calf next to an enemy side tower to check the tower's damage.
-    calf.x = 236;
-    calf.y = 300;
+    calf.x = 80;
+    calf.y = 420;
     const side = getTower(engine, 'enemy', 'left');
     side.attackCooldown = 0;
     const before = calf.health;
     engine.step(0.05);
     expect(side.attackCooldown).toBeCloseTo(TOWERS.side.hitSpeed, 5);
-    // Distance from tower to unit > range? Tower range 178, unit at y=300, tower y=204, distance 96 -> in range.
+    // Enemy side tower is at (80, 256): distance 164, inside its 176 range.
     expect(calf.health).toBeCloseTo(before - TOWERS.side.damage, 5);
   });
 });
@@ -487,7 +508,7 @@ describe('support cards', () => {
   it('Mending Spring heals friendly units, ignores towers, and does not stack', () => {
     const engine = makeEngine(11);
     forceHand(engine, 'player', 'ironhide-calf', 10);
-    expect(engine.playCard('player', 0, 500, 570).ok).toBe(true);
+    expect(engine.playCard('player', 0, 288, 700).ok).toBe(true);
     const calf = engine.units.find((unit) => unit.team === 'player')!;
     calf.health = 300;
     calf.speed = 0; // Keep the test unit inside the healing circle.
@@ -496,10 +517,10 @@ describe('support cards', () => {
     side.health = 1500;
 
     forceHand(engine, 'player', 'mending-spring', 10);
-    expect(engine.playCard('player', 0, 500, 570).ok).toBe(true);
+    expect(engine.playCard('player', 0, 288, 700).ok).toBe(true);
     // Second spring overlapping the first, with a different point as its center.
     forceHand(engine, 'player', 'mending-spring', 10);
-    expect(engine.playCard('player', 0, 510, 565).ok).toBe(true);
+    expect(engine.playCard('player', 0, 298, 695).ok).toBe(true);
     expect(engine.healZones).toHaveLength(2);
 
     engine.step(1.0);
@@ -507,31 +528,31 @@ describe('support cards', () => {
     expect(calf.health).toBeCloseTo(300 + 85, 1);
     expect(side.health).toBe(1500);
 
-    engine.step(4.5);
+    engine.step(5.5);
     expect(engine.healZones).toHaveLength(0);
-    expect(calf.health).toBeCloseTo(Math.min(calf.maxHealth, 300 + 85 * 5), 1);
+    expect(calf.health).toBeCloseTo(Math.min(calf.maxHealth, 300 + 85 * 6), 1);
   });
 
   it('Decoy Totem draws nearby units and always pulls a Shellback Brute', () => {
     const engine = makeEngine(12);
     // Player totem in the bottom half, far from the player's nearest towers.
     forceHand(engine, 'player', 'decoy-totem', 10);
-    expect(engine.playCard('player', 0, 764, 560).ok).toBe(true);
+    expect(engine.playCard('player', 0, 400, 880).ok).toBe(true);
     const totem = engine.units.find((unit) => unit.kind === 'totem')!;
     expect(totem.isBuilding).toBe(true);
     expect(totem.damage).toBe(0);
 
     // Enemy brute on the enemy side must choose the distant totem over towers.
     forceHand(engine, 'enemy', 'shellback-brute', 10);
-    expect(engine.playCard('enemy', 0, 236, 246).ok).toBe(true);
+    expect(engine.playCard('enemy', 0, 80, 300).ok).toBe(true);
     const brute = engine.units.find((unit) => unit.kind === 'brute')!;
     engine.step(0.06);
     expect(brute.targetId).toBe(`u:${totem.id}`);
 
     // An enemy hatchling spawned near the totem also turns on it.
     forceHand(engine, 'enemy', 'rift-toss', 10);
-    expect(engine.playCard('enemy', 0, 720, 520).ok).toBe(true);
-    engine.step(0.5);
+    expect(engine.playCard('enemy', 0, 390, 870).ok).toBe(true);
+    engine.step(1.0);
     const hatchling = engine.units.find(
       (unit) => unit.team === 'enemy' && unit.kind === 'hatchling',
     )!;
@@ -544,7 +565,7 @@ describe('support cards', () => {
   it('Decoy Totem expires after its lifetime', () => {
     const engine = makeEngine(13);
     forceHand(engine, 'player', 'decoy-totem', 10);
-    engine.playCard('player', 0, 500, 580);
+    engine.playCard('player', 0, 288, 900);
     const totem = engine.units.find((unit) => unit.kind === 'totem')!;
     const lifetime = totem.maxLifetime!;
     stepFor(engine, lifetime - 0.2, 0.05);
@@ -556,9 +577,9 @@ describe('support cards', () => {
   it('Mending Spring only heals units on its own team, and does not heal Decoy Totem', () => {
     const engine = makeEngine(14);
     forceHand(engine, 'player', 'ironhide-calf', 10);
-    engine.playCard('player', 0, 500, 570);
+    engine.playCard('player', 0, 288, 700);
     forceHand(engine, 'enemy', 'ironhide-calf', 10);
-    engine.playCard('enemy', 0, 500, 60);
+    engine.playCard('enemy', 0, 288, 200);
     const playerUnit = engine.units.find((unit) => unit.team === 'player')!;
     const enemyUnit = engine.units.find((unit) => unit.team === 'enemy')!;
     playerUnit.speed = 0;
@@ -567,12 +588,12 @@ describe('support cards', () => {
     enemyUnit.health = 400;
 
     forceHand(engine, 'player', 'decoy-totem', 10);
-    engine.playCard('player', 0, 480, 560);
+    engine.playCard('player', 0, 268, 690);
     const totem = engine.units.find((unit) => unit.kind === 'totem')!;
     totem.health = 300;
 
     forceHand(engine, 'player', 'mending-spring', 10);
-    engine.playCard('player', 0, 490, 565);
+    engine.playCard('player', 0, 278, 695);
     engine.step(1.0);
     expect(playerUnit.health).toBeCloseTo(485, 1);
     expect(enemyUnit.health).toBe(400);

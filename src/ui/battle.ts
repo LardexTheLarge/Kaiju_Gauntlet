@@ -10,8 +10,10 @@ import {
   type Team,
 } from '../game/data';
 import { MatchEngine, type BattleEvent, type EndReason } from '../game/engine';
+import { snapToTile } from '../game/pathing';
 import { randomSeed } from '../game/rng';
 import { createArenaSceneClass, type ArenaBridge, type ArenaScene } from './arena-scene';
+import { cardArt } from './card-art';
 import { icon } from './icons';
 
 export interface BattleCallbacks {
@@ -42,6 +44,7 @@ function formatClock(totalSeconds: number): string {
   const rest = seconds % 60;
   return `${minutes}:${String(rest).padStart(2, '0')}`;
 }
+
 
 function energySegmentsMarkup(): string {
   return Array.from({ length: ENERGY.max }, () => {
@@ -330,6 +333,8 @@ export class BattleSession {
           aria-pressed="false"
         >
           <span class="hand-card__key" aria-hidden="true">${index + 1}</span>
+          ${cardArt(card)}
+          <span class="card-face__shade" aria-hidden="true"></span>
           <span class="game-card__cost" aria-hidden="true">${card.cost}</span>
           <span class="game-card__name">${card.name}</span>
         </button>`;
@@ -495,6 +500,8 @@ export class BattleSession {
     ghost.style.setProperty('--card-color', card.color);
     ghost.style.setProperty('--card-ink', card.ink);
     ghost.innerHTML = `
+      ${cardArt(card)}
+      <span class="card-face__shade" aria-hidden="true"></span>
       <span class="game-card__cost">${card.cost}</span>
       <span class="game-card__name">${card.name}</span>
     `;
@@ -536,7 +543,8 @@ export class BattleSession {
     const cardId = this.engine.hands.player[index];
     if (!cardId) return;
     const card = getCard(cardId);
-    const result = this.engine.playCard('player', index, x, y);
+    const snapped = snapToTile(x, y);
+    const result = this.engine.playCard('player', index, snapped.x, snapped.y);
 
     if (result.ok) {
       this.selectedIndex = null;

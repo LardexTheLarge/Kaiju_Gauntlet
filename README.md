@@ -37,14 +37,16 @@ npm run build      # production build (also needed before Live Server)
 
 ## How to play
 
-- **Battle** is the main tab. **Start Battle** starts a match only when Deck Slot 1 has all 8 cards.
-- **Deck** holds the 8 cards and Deck Slot 1. Tap a card to add or remove it. Hover or focus a card to see its details in the bottom panel. Slots 2–4 are locked in the demo.
-- In battle:
+- **Bottom tabs:** six square tabs sit at the bottom. Left to right: locked, **Deck**, **Battle**, locked, locked, locked. Locked tabs show a "Work in progress" popup.
+- **Battle tab:** a raised panel holds the arena picture, the battle deck and two buttons. **Start Battle** starts a match only when Deck Slot 1 has all 8 cards. **Mode** opens the Game Mode page: **Practice** is selected, and **PvP** and **Ranked PvP** are locked for now.
+- **Deck tab:** the Deck panel holds the 8 deck slots and the Cards panel lists only the cards not in the deck. Hover a card to see a small stat line. Click a card to open a dropdown under it with **Add**/ **Remove** and **Info**. Info opens a full stat card with an X to close and an Add/Remove button. When no cards are left, the Cards panel says "More cards coming soon.". Deck Slots 2–4 are locked.
+- **Battle:** the arena is a tall 18 × 32 tile grid. Select a card and click a tile, or drag a hand card to a tile; the card snaps to that tile.
   - Press **1–4** to select the card in that hand slot.
-  - **Left-click** the arena to place the selected card. **Right-click** or **Esc** cancels.
+  - **Left-click** the arena to place the selected card on the tile under the cursor. **Right-click** or **Esc** cancels.
   - Or **drag** a hand card with the left mouse button and drop it on the arena to select and place it in one move.
-- Spells can go anywhere; units and Decoy Totem go on your half.
-- Each card has one color: offense is red, support is green, units use other colors.
+- Spells can go anywhere; units and Decoy Totem go on your own half.
+- Each card has one color: offense is red, support is green, units use other colors. Card faces use built-in vector art with the name and cost on top.
+- Units, attacks and spells are intentionally slow. Ranges and speeds are shown in tiles on the card info screens.
 
 The UI keeps a phone layout on small screens and widens to a square frame on desktop (up to 860 px wide).
 

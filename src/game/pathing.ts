@@ -147,6 +147,13 @@ export function canPlaceCardAt(
   return y <= ARENA.riverTop - ARENA.deployRiverPadding;
 }
 
+/** Center of the tile that contains an arena point (18 x 32 tile grid). */
+export function snapToTile(x: number, y: number): Point {
+  const col = clamp(Math.floor(x / ARENA.tile), 0, ARENA.cols - 1);
+  const row = clamp(Math.floor(y / ARENA.tile), 0, ARENA.rows - 1);
+  return { x: (col + 0.5) * ARENA.tile, y: (row + 0.5) * ARENA.tile };
+}
+
 /** Center point of a team's half, used for UI hints and AI positioning. */
 export function teamHalfBounds(team: Team): { minY: number; maxY: number } {
   if (team === 'player') {

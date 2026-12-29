@@ -2,6 +2,10 @@
  * Kaiju Gauntlet — single source of truth for card numbers, arena geometry,
  * Energy, match timings, towers and the demo opponent.
  * Drawing and UI code must read from here instead of hard-coding card values.
+ *
+ * The arena is a grid of 18 columns by 32 rows (the same tile count as
+ * Clash Royale). All distances are given in tiles and converted to arena
+ * pixels with TILE. UI stat lines show distances back in tiles.
  */
 
 export type Team = 'player' | 'enemy';
@@ -22,7 +26,7 @@ export interface UnitConfig {
   health: number;
   damage: number;
   hitSpeed: number;
-  /** Gap in pixels kept between the unit edge and its target edge. */
+  /** Gap in arena pixels kept between the unit edge and its target edge. */
   range: number;
   /** Movement speed in arena pixels per second. */
   speed: number;
@@ -78,33 +82,75 @@ export interface CardDefinition {
   building?: BuildingConfig;
 }
 
+/** Arena pixels per tile. */
+export const TILE = 32;
+
+export const GRID = {
+  cols: 18,
+  rows: 32,
+  tile: TILE,
+} as const;
+
+const GRID_W = GRID.cols * TILE; // 576
+const GRID_H = GRID.rows * TILE; // 1024
+
+/** Converts a distance in tiles to arena pixels. */
+function tiles(count: number): number {
+  return count * TILE;
+}
+
+/** Shows an arena-pixel distance back in tiles for UI stat lines. */
+export function formatTiles(pixels: number): string {
+  const value = pixels / TILE;
+  const text = Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/0$/, '');
+  return `${text} tile${value === 1 ? '' : 's'}`;
+}
+
 export const ARENA = {
-  width: 1000,
-  height: 620,
-  bounds: { left: 26, right: 974, top: 26, bottom: 594 },
-  riverTop: 280,
-  riverBottom: 330,
-  bridgeHalfWidth: 58,
+  width: GRID_W,
+  height: GRID_H,
+  cols: GRID.cols,
+  rows: GRID.rows,
+  tile: TILE,
+  /** Units with an edge-to-edge range of at least this distance are ranged attackers. */
+  rangedAttackMin: tiles(1.5),
+  bounds: {
+    left: tiles(0.5),
+    right: GRID_W - tiles(0.5),
+    top: tiles(0.5),
+    bottom: GRID_H - tiles(0.5),
+  },
+  /** River band: rows 15 and 16 (two tiles tall). */
+  riverTop: tiles(15),
+  riverBottom: tiles(17),
+  /** Half width of a bridge deck: one tile on each side of its center. */
+  bridgeHalfWidth: tiles(1),
   /** Gap between the river edge and the point where a unit lines up for a bridge. */
-  bankInset: 8,
+  bankInset: tiles(0.25),
+  /** Two bridges, far apart near the left and right sides (columns 3.5 and 14.5). */
   bridges: [
-    { id: 'left', x: 236 },
-    { id: 'right', x: 764 },
+    { id: 'left', x: tiles(3.5) },
+    { id: 'right', x: tiles(14.5) },
   ],
   /** Distance kept from the river when placing units or buildings. */
-  deployRiverPadding: 16,
+  deployRiverPadding: tiles(0.25),
   /** Extra inset used when a Rift Toss spawn must be moved onto ground. */
-  riftGroundInset: 12,
+  riftGroundInset: tiles(0.375),
+  /**
+   * Towers sit far back from the bridges and wide apart: side towers on
+   * columns 2.5 and 15.5, rows 8 and 24; main towers on column 9, rows
+   * 3.25 and 28.75 (kept off the canvas edge so their labels fit).
+   */
   towerPositions: {
     player: {
-      left: { x: 236, y: 416 },
-      right: { x: 764, y: 416 },
-      main: { x: 500, y: 520 },
+      left: { x: tiles(2.5), y: tiles(24) },
+      right: { x: tiles(15.5), y: tiles(24) },
+      main: { x: tiles(9), y: tiles(28.75) },
     },
     enemy: {
-      left: { x: 236, y: 204 },
-      right: { x: 764, y: 204 },
-      main: { x: 500, y: 120 },
+      left: { x: tiles(2.5), y: tiles(8) },
+      right: { x: tiles(15.5), y: tiles(8) },
+      main: { x: tiles(9), y: tiles(3.25) },
     },
   },
 } as const;
@@ -116,17 +162,17 @@ export const TOWERS = {
     name: 'Side Tower',
     health: 2000,
     damage: 58,
-    hitSpeed: 0.85,
-    range: 178,
-    radius: 36,
+    hitSpeed: 1.6,
+    range: tiles(5.5),
+    radius: tiles(1),
   },
   main: {
     name: 'Main Tower',
     health: 3000,
     damage: 42,
-    hitSpeed: 1,
-    range: 190,
-    radius: 46,
+    hitSpeed: 2,
+    range: tiles(6),
+    radius: tiles(1.25),
   },
 } as const;
 
@@ -188,11 +234,11 @@ export const CARDS: CardDefinition[] = [
       kind: 'hatchling',
       health: 420,
       damage: 72,
-      hitSpeed: 0.85,
-      range: 16,
-      speed: 170,
-      radius: 18,
-      aggroRange: 150,
+      hitSpeed: 1.35,
+      range: tiles(0.3),
+      speed: tiles(1.7),
+      radius: tiles(0.55),
+      aggroRange: tiles(3.5),
       targets: 'groundAndTowers',
       moveLabel: 'Fast',
     },
@@ -209,11 +255,11 @@ export const CARDS: CardDefinition[] = [
       kind: 'calf',
       health: 860,
       damage: 96,
-      hitSpeed: 1.1,
-      range: 18,
-      speed: 105,
-      radius: 23,
-      aggroRange: 155,
+      hitSpeed: 1.7,
+      range: tiles(0.35),
+      speed: tiles(1.1),
+      radius: tiles(0.7),
+      aggroRange: tiles(3.5),
       targets: 'groundAndTowers',
       moveLabel: 'Medium',
     },
@@ -230,11 +276,11 @@ export const CARDS: CardDefinition[] = [
       kind: 'sniper',
       health: 390,
       damage: 88,
-      hitSpeed: 1.2,
-      range: 120,
-      speed: 92,
-      radius: 20,
-      aggroRange: 180,
+      hitSpeed: 2,
+      range: tiles(3.25),
+      speed: tiles(0.95),
+      radius: tiles(0.6),
+      aggroRange: tiles(4),
       targets: 'groundAndTowers',
       moveLabel: 'Medium',
     },
@@ -251,10 +297,10 @@ export const CARDS: CardDefinition[] = [
       kind: 'brute',
       health: 1900,
       damage: 115,
-      hitSpeed: 1.5,
-      range: 20,
-      speed: 62,
-      radius: 28,
+      hitSpeed: 2.6,
+      range: tiles(0.4),
+      speed: tiles(0.6),
+      radius: tiles(0.85),
       aggroRange: 0,
       targets: 'buildingsAndTowers',
       moveLabel: 'Slow',
@@ -270,10 +316,10 @@ export const CARDS: CardDefinition[] = [
     description: 'Big circle damage after a short delay. Weak vs towers.',
     spell: {
       kind: 'meteor',
-      radius: 84,
+      radius: tiles(2.5),
       damage: 540,
       towerMultiplier: 0.35,
-      delay: 0.9,
+      delay: 1.4,
     },
   },
   {
@@ -286,10 +332,10 @@ export const CARDS: CardDefinition[] = [
     description: 'Small circle damage. Drops one Ember Hatchling.',
     spell: {
       kind: 'rift',
-      radius: 70,
+      radius: tiles(2),
       damage: 130,
       towerMultiplier: 0.5,
-      delay: 0.45,
+      delay: 0.8,
       spawnCardId: 'ember-hatchling',
     },
   },
@@ -303,9 +349,9 @@ export const CARDS: CardDefinition[] = [
     description: 'Heals friendly units inside. Does not heal towers.',
     spell: {
       kind: 'mending',
-      radius: 92,
+      radius: tiles(3),
       healPerSecond: 85,
-      duration: 5,
+      duration: 6,
     },
   },
   {
@@ -319,8 +365,8 @@ export const CARDS: CardDefinition[] = [
     building: {
       health: 720,
       lifetime: 15,
-      tauntRadius: 270,
-      radius: 22,
+      tauntRadius: tiles(6),
+      radius: tiles(0.75),
     },
   },
 ];
@@ -354,16 +400,21 @@ function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
 }
 
-/** Human-readable stats for the card inspector, derived from the numbers above. */
+function seconds(value: number): string {
+  return `${Number(value.toFixed(2))} s`;
+}
+
+/** Full, detailed stats for the card info modal, derived from the numbers above. */
 export function getCardStatLines(card: CardDefinition): Array<{ label: string; value: string }> {
   if (card.unit) {
     const u = card.unit;
     return [
       { label: 'Health', value: formatNumber(u.health) },
       { label: 'Damage', value: formatNumber(u.damage) },
-      { label: 'Hit speed', value: `${u.hitSpeed.toFixed(2).replace(/0$/, '')} s` },
-      { label: 'Range', value: u.range >= 60 ? `${u.range} px` : 'Melee' },
-      { label: 'Move speed', value: u.moveLabel },
+      { label: 'Hit speed', value: seconds(u.hitSpeed) },
+      { label: 'Range', value: u.range >= tiles(1.5) ? formatTiles(u.range) : 'Melee' },
+      { label: 'Move speed', value: `${formatTiles(u.speed)}/s (${u.moveLabel})` },
+      { label: 'Sight range', value: u.aggroRange > 0 ? formatTiles(u.aggroRange) : 'Ignores units' },
       {
         label: 'Targets',
         value: u.targets === 'buildingsAndTowers' ? 'Towers & buildings only' : 'Ground units & towers',
@@ -380,9 +431,9 @@ export function getCardStatLines(card: CardDefinition): Array<{ label: string; v
           label: 'Tower damage',
           value: `${percent(s.towerMultiplier)} (${formatNumber(s.damage * s.towerMultiplier)})`,
         },
-        { label: 'Blast radius', value: `${s.radius} px` },
-        { label: 'Cast delay', value: `${s.delay} s` },
-        { label: 'Placement', value: 'Anywhere on the arena' },
+        { label: 'Blast radius', value: formatTiles(s.radius) },
+        { label: 'Cast delay', value: seconds(s.delay) },
+        { label: 'Placement', value: 'Anywhere in the arena' },
       ];
     }
     if (s.kind === 'rift') {
@@ -392,19 +443,19 @@ export function getCardStatLines(card: CardDefinition): Array<{ label: string; v
           label: 'Tower damage',
           value: `${percent(s.towerMultiplier)} (${formatNumber(s.damage * s.towerMultiplier)})`,
         },
-        { label: 'Blast radius', value: `${s.radius} px` },
-        { label: 'Cast delay', value: `${s.delay} s` },
+        { label: 'Blast radius', value: formatTiles(s.radius) },
+        { label: 'Cast delay', value: seconds(s.delay) },
         { label: 'Spawns', value: `1 ${getCard(s.spawnCardId).name}` },
-        { label: 'Placement', value: 'Anywhere on the arena' },
+        { label: 'Placement', value: 'Anywhere in the arena' },
       ];
     }
     return [
       { label: 'Healing', value: `${s.healPerSecond} / sec` },
-      { label: 'Duration', value: `${s.duration} s` },
-      { label: 'Radius', value: `${s.radius} px` },
+      { label: 'Duration', value: seconds(s.duration) },
+      { label: 'Radius', value: formatTiles(s.radius) },
       { label: 'Targets', value: 'Friendly units only' },
       { label: 'Stacking', value: 'Does not stack' },
-      { label: 'Placement', value: 'Anywhere on the arena' },
+      { label: 'Placement', value: 'Anywhere in the arena' },
     ];
   }
 
@@ -412,14 +463,48 @@ export function getCardStatLines(card: CardDefinition): Array<{ label: string; v
     const b = card.building;
     return [
       { label: 'Health', value: formatNumber(b.health) },
-      { label: 'Lifetime', value: `${b.lifetime} s` },
-      { label: 'Taunt radius', value: `${b.tauntRadius} px` },
-      { label: 'Footprint', value: `${b.radius} px` },
+      { label: 'Lifetime', value: seconds(b.lifetime) },
+      { label: 'Taunt radius', value: formatTiles(b.tauntRadius) },
+      { label: 'Footprint', value: formatTiles(b.radius) },
       { label: 'Attack', value: 'None' },
       { label: 'Placement', value: 'Your half of the arena' },
     ];
   }
 
+  return [];
+}
+
+/** A short set of stats for the small hover panel on a card. */
+export function getCardQuickStats(card: CardDefinition): Array<{ label: string; value: string }> {
+  if (card.unit) {
+    return [
+      { label: 'Health', value: formatNumber(card.unit.health) },
+      { label: 'Damage', value: formatNumber(card.unit.damage) },
+      { label: 'Speed', value: card.unit.moveLabel },
+    ];
+  }
+  if (card.spell) {
+    const s = card.spell;
+    if (s.kind === 'mending') {
+      return [
+        { label: 'Heal', value: `${s.healPerSecond}/s` },
+        { label: 'Time', value: seconds(s.duration) },
+        { label: 'Radius', value: formatTiles(s.radius) },
+      ];
+    }
+    return [
+      { label: 'Damage', value: formatNumber(s.damage) },
+      { label: 'Blast', value: formatTiles(s.radius) },
+      { label: 'Delay', value: seconds(s.delay) },
+    ];
+  }
+  if (card.building) {
+    return [
+      { label: 'Health', value: formatNumber(card.building.health) },
+      { label: 'Lifetime', value: seconds(card.building.lifetime) },
+      { label: 'Taunt', value: formatTiles(card.building.tauntRadius) },
+    ];
+  }
   return [];
 }
 
