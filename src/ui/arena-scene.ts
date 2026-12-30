@@ -7,7 +7,12 @@ import type {
   TowerEntity,
   UnitEntity,
 } from '../game/engine';
-import { laneRoutePath, snapToTile } from '../game/pathing';
+import {
+  SIDE_RING_HALF,
+  SIDE_RING_WIDTH,
+  laneRoutePath,
+  snapToTile,
+} from '../game/pathing';
 import { createRng } from '../game/rng';
 import { cardCharacterSvg } from './card-art';
 
@@ -157,7 +162,7 @@ interface TowerBarLayout {
 /** Shared health bar layout for a tower, used by the bar and the health text. */
 function towerBarLayout(tower: TowerEntity): TowerBarLayout {
   const isMain = tower.slot === 'main';
-  // Bar width matches the tower footprint: 3 tiles for side towers, 6 for main.
+  // Bar width matches the tower footprint: 3 tiles for side towers, 4 for main.
   const barW = tower.radius * 2;
   const barH = isMain ? 12 : 11;
   const barX = tower.x - barW / 2;
@@ -309,8 +314,8 @@ export class ArenaScene extends Phaser.Scene {
     g.fillRect(0, 0, W, H);
 
     // Visible lane roads: they turn 90 degrees where the side tower center
-    // column meets the main tower center row, and wrap around the outer edge
-    // tiles of the side towers on both halves.
+    // column meets the main tower center row, and pass around the outer side
+    // of the side towers on both halves.
     for (const lane of ['left', 'right'] as const) {
       const route = laneRoutePath(lane, true, true);
       this.drawRoad(
@@ -329,6 +334,65 @@ export class ArenaScene extends Phaser.Scene {
       const y = row * tile;
       g.lineStyle(row % 4 === 0 ? 2 : 1.2, GRID_LINE, row % 4 === 0 ? 0.42 : 0.24);
       g.lineBetween(0, y, W, y);
+    }
+
+    // Raised ring path that wraps completely around every side tower.
+    for (const team of ['player', 'enemy'] as Team[]) {
+      for (const lane of ['left', 'right'] as const) {
+        const tower = ARENA.towerPositions[team][lane];
+        this.drawSideTowerRing(g, tower.x, tower.y);
+      }
+    }
+  }
+
+  /**
+   * Raised 0.5 tile wide wooden ring path around a side tower, built above the
+   * clear land: a drop shadow, a dark curb, a plank top face with a light
+   * bevel. The ring centerline sits 0.5 tile off the tower edge, so the path
+   * leaves a 0.25 tile strip of clear land between the tower and the path.
+   */
+  private drawSideTowerRing(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
+    const half = SIDE_RING_HALF;
+    const w = SIDE_RING_WIDTH;
+    const curb = 1.6;
+    const outer = half + w / 2 + curb;
+    const inner = half - w / 2 - curb;
+    const fillRing = (
+      color: number,
+      alpha: number,
+      o: number,
+      i: number,
+      ox: number,
+      oy: number,
+    ): void => {
+      g.fillStyle(color, alpha);
+      const strip = o - i;
+      g.fillRect(x - o + ox, y - o + oy, o * 2, strip);
+      g.fillRect(x - o + ox, y + i + oy, o * 2, strip);
+      g.fillRect(x - o + ox, y - i + oy, strip, i * 2);
+      g.fillRect(x + i + ox, y - i + oy, strip, i * 2);
+    };
+    // Drop shadow: the path sits above the clear land.
+    fillRing(0x0b2a45, 0.3, outer, inner, 2.5, 4);
+    // Curb around the whole ring.
+    fillRing(0x2f1d12, 0.95, outer, inner, 0, 0);
+    // Wooden top face of the raised walkway.
+    fillRing(0x5b3f2c, 1, half + w / 2, half - w / 2, 0, 0);
+    fillRing(0x8a6244, 1, half + w / 2 - 1.6, half - w / 2 + 1.6, 0, 0);
+    // Light bevel along the top face.
+    g.fillStyle(0xf0c896, 0.5);
+    const face = w - 5.2;
+    // Top run.
+    g.fillRect(x - half - face / 2, y - half - face / 2, face, 1.6);
+    // Left run.
+    g.fillRect(x - half - face / 2, y - half - face / 2, 1.6, face);
+    // Plank seams across the four runs.
+    g.lineStyle(1, 0x3a2417, 0.45);
+    for (let t = -half + 12; t <= half - 8; t += 16) {
+      g.lineBetween(x + t, y - half - face / 2, x + t, y - half + face / 2);
+      g.lineBetween(x + t, y + half - face / 2, x + t, y + half + face / 2);
+      g.lineBetween(x - half - face / 2, y + t, x - half + face / 2, y + t);
+      g.lineBetween(x + half - face / 2, y + t, x + half + face / 2, y + t);
     }
   }
 

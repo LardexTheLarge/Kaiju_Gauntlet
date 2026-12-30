@@ -123,21 +123,27 @@ describe('tile grid arena', () => {
       expect(side.left.x).toBeCloseTo(leftBridge.x, 5);
       expect(side.right.x).toBeCloseTo(rightBridge.x, 5);
     }
-    // Towers sit far back from the river.
-    expect(towers.left.y - ARENA.riverBottom).toBeGreaterThan(ARENA.riverBottom - ARENA.riverTop);
-
-    // Side towers are 3 x 3 tiles, 2 tiles from the left and right edges.
+    // Side towers are 3 x 3 tiles, 2 tiles from the left and right edges,
+    // 6 tiles from the river and 1 tile clear of the main tower.
     expect(TOWERS.side.sizeTiles).toBe(3);
     expect(TOWERS.side.radius).toBe(TILE * 1.5);
-    expect(towers.left.x - TOWERS.side.radius).toBe(TILE * 2);
-    expect(ARENA.width - (towers.right.x + TOWERS.side.radius)).toBe(TILE * 2);
+    const enemy = ARENA.towerPositions.enemy;
+    for (const team of ['player', 'enemy'] as Team[]) {
+      const side = ARENA.towerPositions[team];
+      expect(side.left.x - TOWERS.side.radius).toBe(TILE * 2);
+      expect(ARENA.width - (side.right.x + TOWERS.side.radius)).toBe(TILE * 2);
+    }
+    expect(towers.left.y - TOWERS.side.radius - ARENA.riverBottom).toBe(TILE * 6);
+    expect(ARENA.riverTop - (enemy.left.y + TOWERS.side.radius)).toBe(TILE * 6);
 
-    // Main towers are 6 x 6 tiles, 1 tile from the bottom and top edges.
-    expect(TOWERS.main.sizeTiles).toBe(6);
-    expect(TOWERS.main.radius).toBe(TILE * 3);
+    // Main towers are 4 x 4 tiles, 1 tile from the bottom and top edges.
+    expect(TOWERS.main.sizeTiles).toBe(4);
+    expect(TOWERS.main.radius).toBe(TILE * 2);
     expect(ARENA.height - (towers.main.y + TOWERS.main.radius)).toBe(TILE);
-    const enemyMain = ARENA.towerPositions.enemy.main;
-    expect(enemyMain.y - TOWERS.main.radius).toBe(TILE);
+    expect(enemy.main.y - TOWERS.main.radius).toBe(TILE);
+    // Side towers sit 1 tile clear of the main tower on both halves.
+    expect(towers.main.y - TOWERS.main.radius - (towers.left.y + TOWERS.side.radius)).toBe(TILE);
+    expect(enemy.left.y - TOWERS.side.radius - (enemy.main.y + TOWERS.main.radius)).toBe(TILE);
   });
 });
 
@@ -405,7 +411,7 @@ describe('bridges and lanes', () => {
     for (let i = 0; i < 600 && engine.units.includes(brute) && !brute.targetId; i += 1) {
       engine.step(0.05);
       if (arenaHalfAt(brute.y) === 'water') {
-        expect(Math.abs(brute.x - leftBridge.x)).toBeLessThanOrEqual(1);
+        expect(Math.abs(brute.x - leftBridge.x)).toBeLessThanOrEqual(4);
         crossedLeftBridge = true;
       }
     }
@@ -449,7 +455,7 @@ describe('bridges and lanes', () => {
     }
   });
 
-  it('walks a unit placed behind its own side tower around the road wrap to the bridge', () => {
+  it('walks a unit placed behind its own side tower around the tower to the bridge', () => {
     for (const cardId of ['ember-hatchling', 'shellback-brute'] as CardId[]) {
       const engine = makeEngine(61);
       forceHand(engine, 'player', cardId, 10);
@@ -458,22 +464,50 @@ describe('bridges and lanes', () => {
       const unit = engine.units[0];
       const leftBridge = ARENA.bridges[0];
       let sawWater = false;
-      let onBridgeCenter = true;
-      let stuckAt = 0;
+      let onBridge = true;
+      let insideTower = 0;
+      const sideTower = ARENA.towerPositions.player.left;
       for (let i = 0; i < 1400 && engine.units.includes(unit) && !unit.targetId; i += 1) {
         engine.step(0.05);
         if (arenaHalfAt(unit.y) === 'water') {
           sawWater = true;
-          if (Math.abs(unit.x - leftBridge.x) > 1) onBridgeCenter = false;
+          if (Math.abs(unit.x - leftBridge.x) > ARENA.bridgeHalfWidth) onBridge = false;
         }
-        // The old route pinched the unit against its own side tower here (y ~770).
-        if (unit.x < 120 && unit.x > 100 && unit.y < 772 && unit.y > 756) stuckAt += 1;
+        if (
+          distanceToSquare(unit.x, unit.y, sideTower.x, sideTower.y, TOWERS.side.radius) <
+          unit.radius - 0.5
+        ) {
+          insideTower += 1;
+        }
       }
       expect(unit.targetId).toBe('t:enemy-left');
       expect(sawWater).toBe(true);
-      expect(onBridgeCenter).toBe(true);
-      expect(stuckAt).toBeLessThan(4);
+      expect(onBridge).toBe(true);
+      expect(insideTower).toBe(0);
     }
+  });
+
+  it('steers a fast unit around a slow allied Shellback Brute instead of waiting behind it', () => {
+    const engine = makeEngine(56);
+    forceHand(engine, 'player', 'shellback-brute', 10);
+    expect(engine.playCard('player', 0, 288, 640).ok).toBe(true);
+    const brute = engine.units.find((unit) => unit.kind === 'brute')!;
+    forceHand(engine, 'player', 'ember-hatchling', 10);
+    expect(engine.playCard('player', 0, 288, 710).ok).toBe(true);
+    const hatchling = engine.units.find((unit) => unit.kind === 'hatchling')!;
+    expect(hatchling.speed).toBeGreaterThan(brute.speed);
+
+    let passed = false;
+    let crossed = false;
+    for (let i = 0; i < 400 && engine.units.includes(hatchling) && !(passed && crossed); i += 1) {
+      engine.step(0.05);
+      if (hatchling.y < brute.y - 20) passed = true;
+      if (arenaHalfAt(hatchling.y) === 'water') crossed = true;
+    }
+    expect(passed).toBe(true);
+    expect(crossed).toBe(true);
+    // The brute stays on its own lane: the fast unit did not push it away.
+    expect(brute.lane).toBe('right');
   });
 
   it('draws lane roads with 90 degree turns that wrap the side towers and shortcut fallen ones', () => {
@@ -494,6 +528,15 @@ describe('bridges and lanes', () => {
             expect(distanceToSquare(point.x, point.y, tower.x, tower.y, half)).toBeGreaterThan(10);
           }
         }
+      }
+
+      // The road passes around the side towers at the 0.5 tile ring centerline.
+      for (const team of ['player', 'enemy'] as Team[]) {
+        const tower = ARENA.towerPositions[team][lane];
+        const offsets = alive.map((point) =>
+          distanceToSquare(point.x, point.y, tower.x, tower.y, TOWERS.side.radius),
+        );
+        expect(Math.min(...offsets)).toBeGreaterThanOrEqual(TILE * 0.5 - 0.01);
       }
 
       // After the enemy side tower falls, its wrap-around is removed and the
@@ -546,6 +589,77 @@ describe('tower bodies, placement and mass', () => {
     // The fallen enemy left tower leaves open ground on the open side.
     forceHand(engine, 'player', 'ember-hatchling', 10);
     expect(engine.playCard('player', 0, enemySide.x, enemySide.y).ok).toBe(true);
+  });
+
+  it('allows placement on the tiles 1 tile away from the side and main towers, but not on a tower tile', () => {
+    const engine = makeEngine(54);
+    // Tile directly above the player main tower (col 8, row 26).
+    forceHand(engine, 'player', 'ember-hatchling', 10);
+    expect(engine.playCard('player', 0, 272, 848).ok).toBe(true);
+    // Tile directly above the player left side tower (col 3, row 22).
+    forceHand(engine, 'player', 'shellback-brute', 10);
+    expect(engine.playCard('player', 0, 112, 720).ok).toBe(true);
+    // Tiles that overlap a tower footprint are still rejected.
+    forceHand(engine, 'player', 'ember-hatchling', 10);
+    expect(engine.playCard('player', 0, 272, 880)).toEqual({
+      ok: false,
+      reason: 'invalid-placement',
+    });
+    expect(engine.playCard('player', 0, 112, 784)).toEqual({
+      ok: false,
+      reason: 'invalid-placement',
+    });
+    // Left side of the arena: tile 1 tile away from the right side tower.
+    forceHand(engine, 'player', 'ember-hatchling', 10);
+    expect(engine.playCard('player', 0, 432, 720).ok).toBe(true);
+
+    // After a step every body is pushed clear of the tower footprints.
+    engine.step(0.05);
+    for (const unit of engine.units) {
+      for (const tower of engine.towers) {
+        if (tower.health <= 0) continue;
+        expect(distanceToSquare(unit.x, unit.y, tower.x, tower.y, tower.radius)).toBeGreaterThanOrEqual(
+          unit.radius - 0.5,
+        );
+      }
+    }
+  });
+
+  it('walks every unit kind placed on a tile 1 tile away from a tower out to the enemy towers', () => {
+    // Every tile touching the player left side tower, the player main tower and
+    // the player right side tower footprint (including the narrow gap tiles).
+    const tiles: Array<[number, number]> = [
+      [80, 720], [112, 720], [144, 720],
+      [80, 848], [112, 848], [144, 848],
+      [48, 752], [48, 784], [48, 816],
+      [176, 752], [176, 784], [176, 816],
+      [240, 848], [272, 848], [304, 848], [336, 848],
+      [240, 1008], [272, 1008], [304, 1008], [336, 1008],
+      [208, 880], [208, 912], [208, 944], [208, 976],
+      [368, 880], [368, 912], [368, 944], [368, 976],
+      [432, 848], [464, 848], [496, 848],
+      [48, 880], [176, 880], [112, 912], [112, 976],
+    ];
+    for (const cardId of ['ember-hatchling', 'ironhide-calf', 'spore-sniper', 'shellback-brute'] as CardId[]) {
+      for (const [tx, ty] of tiles) {
+        const engine = makeEngine(71);
+        forceHand(engine, 'player', cardId, 10);
+        expect(engine.playCard('player', 0, tx, ty).ok, `${cardId} at (${tx}, ${ty})`).toBe(true);
+        const unit = engine.units[0];
+        let reached = false;
+        for (let i = 0; i < 1400 && engine.units.includes(unit); i += 1) {
+          engine.step(0.05);
+          if (unit.targetId || unit.y < ARENA.riverTop) {
+            reached = true;
+            break;
+          }
+        }
+        expect(
+          reached,
+          `${cardId} placed at (${tx}, ${ty}) stalled at (${unit.x.toFixed(1)}, ${unit.y.toFixed(1)})`,
+        ).toBe(true);
+      }
+    }
   });
 
   it('keeps bodies out of tower footprints', () => {
@@ -730,8 +844,31 @@ describe('towers, main tower and spells', () => {
     const before = calf.health;
     engine.step(0.05);
     expect(side.attackCooldown).toBeCloseTo(TOWERS.side.hitSpeed, 5);
-    // Enemy side tower is at (112, 288): inside its 5.5 tile (176 px) range.
+    // Enemy side tower is at (112, 240): inside its 5.5 tile (176 px) range.
     expect(calf.health).toBeCloseTo(before - TOWERS.side.damage, 5);
+  });
+
+  it('keeps side towers 6 tiles from the river so they cannot shoot onto the bridge', () => {
+    const engine = makeEngine(55);
+    forceHand(engine, 'player', 'ember-hatchling', 10);
+    expect(engine.playCard('player', 0, 112, 560).ok).toBe(true);
+    const unit = engine.units[0];
+    // Put the unit on the bridge deck near the enemy bank.
+    unit.x = 112;
+    unit.y = ARENA.riverTop;
+    unit.speed = 0;
+    const side = getTower(engine, 'enemy', 'left');
+    side.attackCooldown = 0;
+    const before = unit.health;
+    engine.step(0.05);
+    engine.step(0.4);
+    expect(unit.health).toBe(before);
+    // Closer to the tower on its own half, the side tower does shoot.
+    unit.x = 112;
+    unit.y = 430;
+    side.attackCooldown = 0;
+    engine.step(0.05);
+    expect(unit.health).toBeLessThan(before);
   });
 });
 
@@ -827,6 +964,26 @@ describe('support cards', () => {
     expect(calf.targetId).toBe(`u:${totem.id}`);
   });
 
+  it('switches to an enemy unit placed right next to a unit locked on a tower', () => {
+    const engine = makeEngine(44);
+    forceHand(engine, 'player', 'ember-hatchling', 10);
+    expect(engine.playCard('player', 0, 464, 700).ok).toBe(true);
+    const hero = engine.units.find((unit) => unit.team === 'player')!;
+    // Stand in sight range of the enemy right side tower and lock onto it.
+    hero.x = 464;
+    hero.y = 400;
+    engine.step(0.05);
+    expect(hero.targetId).toBe('t:enemy-right');
+
+    // An enemy hatchling placed right beside the hero pulls it off the tower.
+    forceHand(engine, 'enemy', 'ember-hatchling', 10);
+    expect(engine.playCard('enemy', 0, 464, 440).ok).toBe(true);
+    const rival = engine.units.find((unit) => unit.team === 'enemy')!;
+    rival.speed = 0;
+    engine.step(0.05);
+    expect(hero.targetId).toBe(`u:${rival.id}`);
+  });
+
   it('pulls enemy units from its 6 tile target range even past their 5.5 tile sight range', () => {
     const engine = makeEngine(41);
     forceHand(engine, 'player', 'decoy-totem', 10);
@@ -910,7 +1067,7 @@ describe('support cards', () => {
     getTower(engine, 'player', 'right').health = 0;
     expect(engine.deploymentOpenings('enemy')).toEqual({ left: false, right: true });
     forceHand(engine, 'enemy', 'ember-hatchling', 10);
-    expect(engine.playCard('enemy', 0, 464, 800).ok).toBe(true);
+    expect(engine.playCard('enemy', 0, 464, 900).ok).toBe(true);
   });
 
   it('Decoy Totem expires after its lifetime', () => {

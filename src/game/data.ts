@@ -144,22 +144,31 @@ export const ARENA = {
   /** Extra inset used when a Rift Toss spawn must be moved onto ground. */
   riftGroundInset: tiles(0.375),
   /**
+   * Centerline distance from a side tower edge to the raised ring path around
+   * it (0.5 tile) and the width of that ring path (0.5 tile).
+   */
+  sideRingOffset: tiles(0.5),
+  sideRingWidth: tiles(0.5),
+  /** Edge-to-edge gap at which a unit right next to an enemy unit switches to it. */
+  closeCombatGap: tiles(0.75),
+  /**
    * Side towers are 3 x 3 tiles, line up with the bridges (columns 3.5 and
    * 14.5) and stay 2 tiles from the left and right edges (columns 2-4 and
-   * 13-15). They sit on rows 8-10 (enemy) and 21-23 (player), one tile clear
-   * of the main tower. Main towers are 6 x 6 tiles on column 9: rows 1-6
-   * (enemy) and 25-30 (player), 1 tile away from the top and bottom edges.
+   * 13-15). They sit on rows 6-8 (enemy) and 23-25 (player): 6 tiles clear of
+   * the river, so their 5.5 tile range cannot reach the bridge, and 1 tile
+   * clear of the main tower. Main towers are 4 x 4 tiles on column 9: rows
+   * 1-4 (enemy) and 27-30 (player), 1 tile away from the top and bottom edges.
    */
   towerPositions: {
     player: {
-      left: { x: tiles(3.5), y: tiles(22) },
-      right: { x: tiles(14.5), y: tiles(22) },
-      main: { x: tiles(9), y: tiles(28) },
+      left: { x: tiles(3.5), y: tiles(24.5) },
+      right: { x: tiles(14.5), y: tiles(24.5) },
+      main: { x: tiles(9), y: tiles(29) },
     },
     enemy: {
-      left: { x: tiles(3.5), y: tiles(9) },
-      right: { x: tiles(14.5), y: tiles(9) },
-      main: { x: tiles(9), y: tiles(4) },
+      left: { x: tiles(3.5), y: tiles(7.5) },
+      right: { x: tiles(14.5), y: tiles(7.5) },
+      main: { x: tiles(9), y: tiles(3) },
     },
   },
 } as const;
@@ -185,9 +194,9 @@ export const TOWERS = {
     hitSpeed: 2,
     range: tiles(6),
     /** Square footprint in tiles. */
-    sizeTiles: 6,
-    /** Half of the 6 x 6 footprint: the tower body and the health bar width. */
-    radius: tiles(3),
+    sizeTiles: 4,
+    /** Half of the 4 x 4 footprint: the tower body and the health bar width. */
+    radius: tiles(2),
   },
 } as const;
 

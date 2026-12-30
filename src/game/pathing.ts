@@ -60,7 +60,7 @@ function bankEntryY(half: 'top' | 'bottom'): number {
  * enters the river outside a bridge. The final target is returned directly
  * when both the unit and its target are on the same side of the river.
  */
-export function nextWaypoint(pos: Point, target: Point, laneBridge?: Bridge): Point {
+export function nextWaypoint(pos: Point, target: Point): Point {
   const fromHalf = arenaHalfAt(pos.y);
   const goalHalf = arenaHalfAt(target.y);
 
@@ -89,9 +89,9 @@ export function nextWaypoint(pos: Point, target: Point, laneBridge?: Bridge): Po
     return { x: target.x, y: target.y };
   }
 
-  // Opposite halves: line up with the chosen bridge, cross it, then walk on.
-  // A unit that marches down its own lane passes laneBridge to keep its lane.
-  const bridge = laneBridge ?? bestBridgeFor(pos.x, target.x);
+  // Opposite halves: line up with the bridge that keeps the walk short,
+  // cross it, then walk on.
+  const bridge = bestBridgeFor(pos.x, target.x);
   const entryY = bankEntryY(fromHalf);
   const exitY = bankEntryY(goalHalf);
   if (Math.abs(pos.x - bridge.x) > 3.5) {
@@ -134,21 +134,25 @@ export function toPlayableGround(x: number, y: number, clearance = 0): Point {
 
 export type LaneSide = 'left' | 'right';
 
+/** Centerline half-size of the raised ring path around a side tower. */
+export const SIDE_RING_HALF = TOWERS.side.radius + ARENA.sideRingOffset;
+/** Width of the raised ring path around a side tower (0.5 tile). */
+export const SIDE_RING_WIDTH = ARENA.sideRingWidth;
+
 /**
  * Forward lane route in pixels from the player main tower to the enemy main
  * tower. The road turns 90 degrees where the side tower center column meets
- * the main tower center row, and otherwise wraps around the outer edge tiles
- * of the side towers. A destroyed side tower removes its wrap-around, so the
- * road (and the units) can cut straight through the fallen tower's spot.
+ * the main tower center row, and runs around the outer side of each side
+ * tower at a 0.5 tile offset (the centerline of the raised 0.5 tile ring path
+ * that wraps the tower completely). A destroyed side tower removes its
+ * wrap-around, so the road can cut straight through the fallen tower's spot.
  */
 export function laneRoutePath(
   lane: LaneSide,
   ownTowerAlive: boolean,
   enemyTowerAlive: boolean,
 ): Point[] {
-  // The wrap runs one full tile outside the tower edge tiles so the largest
-  // unit body (Shellback Brute, radius 0.85 tile) clears the tower footprint.
-  const wrap = ARENA.tile;
+  const wrap = ARENA.sideRingOffset;
   const laneX = lane === 'left' ? ARENA.bridges[0].x : ARENA.bridges[1].x;
   const sideHalf = TOWERS.side.radius;
   const mainHalf = TOWERS.main.radius;
@@ -196,88 +200,6 @@ export function laneRoutePath(
   return points;
 }
 
-/** The lane route in travel order for a team: from its own main to the enemy main. */
-export function marchRoute(
-  team: Team,
-  lane: LaneSide,
-  ownTowerAlive: boolean,
-  enemyTowerAlive: boolean,
-): Point[] {
-  const route = laneRoutePath(lane, ownTowerAlive, enemyTowerAlive);
-  return team === 'player' ? route : route.slice().reverse();
-}
-
-export function routeLength(route: Point[]): number {
-  let total = 0;
-  for (let i = 1; i < route.length; i += 1) {
-    total += distance(route[i - 1].x, route[i - 1].y, route[i].x, route[i].y);
-  }
-  return total;
-}
-
-/** Point on the route at arc-length s from the start. */
-export function routePointAt(route: Point[], s: number): Point {
-  let remaining = Math.max(0, s);
-  for (let i = 1; i < route.length; i += 1) {
-    const a = route[i - 1];
-    const b = route[i];
-    const len = distance(a.x, a.y, b.x, b.y);
-    if (remaining <= len || i === route.length - 1) {
-      const t = len <= 1e-9 ? 0 : clamp(remaining / len, 0, 1);
-      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-    }
-    remaining -= len;
-  }
-  return { ...route[0] };
-}
-
-/** Arc-length of the route point closest to (x, y). */
-export function projectOnRoute(route: Point[], x: number, y: number): number {
-  let bestS = 0;
-  let bestDist = Number.POSITIVE_INFINITY;
-  let acc = 0;
-  for (let i = 1; i < route.length; i += 1) {
-    const a = route[i - 1];
-    const b = route[i];
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const len2 = dx * dx + dy * dy;
-    const len = Math.sqrt(len2);
-    const t = len2 <= 1e-9 ? 0 : clamp(((x - a.x) * dx + (y - a.y) * dy) / len2, 0, 1);
-    const d = Math.hypot(x - (a.x + dx * t), y - (a.y + dy * t));
-    if (d < bestDist - 1e-9) {
-      bestDist = d;
-      bestS = acc + len * t;
-    }
-    acc += len;
-  }
-  return bestS;
-}
-
-/** First arc-length along the route that comes within reach of the point. */
-export function firstReachOnRoute(
-  route: Point[],
-  x: number,
-  y: number,
-  reach: number,
-): number | null {
-  let acc = 0;
-  for (let i = 1; i < route.length; i += 1) {
-    const a = route[i - 1];
-    const b = route[i];
-    const len = distance(a.x, a.y, b.x, b.y);
-    const steps = Math.max(1, Math.ceil(len / 8));
-    for (let k = 0; k <= steps; k += 1) {
-      const t = k / steps;
-      const px = a.x + (b.x - a.x) * t;
-      const py = a.y + (b.y - a.y) * t;
-      if (Math.hypot(px - x, py - y) <= reach) return acc + len * t;
-    }
-    acc += len;
-  }
-  return null;
-}
-
 /** Distance from a point to the edge of an axis-aligned square body; 0 inside. */
 export function distanceToSquare(
   x: number,
@@ -289,6 +211,38 @@ export function distanceToSquare(
   const dx = Math.max(0, Math.abs(x - cx) - half);
   const dy = Math.max(0, Math.abs(y - cy) - half);
   return Math.hypot(dx, dy);
+}
+
+/** True when the segment from a to b passes through the square of half-size half around (cx, cy). */
+export function segmentHitsSquare(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+  half: number,
+): boolean {
+  const dx = bx - ax;
+  const dy = by - ay;
+  let t0 = 0;
+  let t1 = 1;
+  for (const [p, d, lo, hi] of [
+    [ax, dx, cx - half, cx + half],
+    [ay, dy, cy - half, cy + half],
+  ] as const) {
+    if (Math.abs(d) < 1e-9) {
+      if (p < lo || p > hi) return false;
+      continue;
+    }
+    let ta = (lo - p) / d;
+    let tb = (hi - p) / d;
+    if (ta > tb) [ta, tb] = [tb, ta];
+    if (ta > t0) t0 = ta;
+    if (tb < t1) t1 = tb;
+    if (t0 > t1) return false;
+  }
+  return true;
 }
 
 /** Sides of the opponent's half that are open for deployment. */

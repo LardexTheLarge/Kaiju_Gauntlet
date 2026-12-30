@@ -177,13 +177,16 @@ drawing or UI code:
   `src/game/data.ts`, and stat lines show them in tiles. Both halves use the same light
   blue field with dark blue grid lines, with no frame or rounded canvas edge. Pale lane
   roads run in straight horizontal and vertical runs with **90 degree turns** where the
-  side tower center column meets the main tower center row, and they wrap around the
-  outer edge tiles of the side towers. River: rows 15–16. Bridges: columns 3.5 and 14.5
-  (far apart). Side towers are **3 × 3 tiles**, line up with the bridges at columns 3.5
-  and 14.5 and stay **2 tiles from the left and right edges** (columns 2–4 and 13–15);
-  they sit on rows 8–10 (enemy) and 21–23 (player), one tile clear of the main tower.
-  Main towers are **6 × 6 tiles** on column 9, rows 1–6 (enemy) and 25–30 (player), **1
-  tile from the top and bottom edges**. Player towers are blue, enemy towers are red.
+  side tower center column meets the main tower center row. A raised wooden ring path,
+  **0.5 tile wide** and built above the clear land (drop shadow, curb and plank bevel),
+  wraps **completely around all four sides** of each side tower, centered 0.5 tile off
+  the tower edge. River: rows 15–16. Bridges: columns 3.5 and 14.5 (far apart). Side
+  towers are **3 × 3 tiles**, line up with the bridges at columns 3.5 and 14.5 and stay
+  **2 tiles from the left and right edges** (columns 2–4 and 13–15); they sit on rows
+  6–8 (enemy) and 23–25 (player): **6 tiles clear of the river** so their 5.5 tile range
+  cannot reach the bridge, and one tile clear of the main tower. Main towers are **4 × 4
+  tiles** on column 9, rows 1–4 (enemy) and 27–30 (player), **1 tile from the top and
+  bottom edges**. Player towers are blue, enemy towers are red.
   Tower text labels and the shielded label are gone. Tower health bars match the tower
   width: the side tower bar sits on the tower's bottom edge, the player's main tower bar
   sits on its bottom edge and the enemy's main tower bar sits on its top edge; the bar
@@ -195,9 +198,12 @@ drawing or UI code:
   same, but movement, attack speed and tower attack speed are much slower. Energy gain is
   unchanged.
 - **Towers:** side tower 2000 health, 58 damage, 1.6 s hit speed, 5.5 tile range, 3 × 3
-  tile body; main tower 3000 health, 42 damage, 2 s hit speed, 6 tile range, 6 × 6 tile
+  tile body; main tower 3000 health, 42 damage, 2 s hit speed, 6 tile range, 4 × 4 tile
   body. Side towers do more damage. Every tower is a solid body: units and buildings
-  cannot be placed in it and cannot be pushed into it. Units (and the built-in opponent)
+  cannot be placed in its footprint and cannot be pushed into it. Placement checks the
+  tile: a tile that does not overlap a standing tower footprint is legal, so the tiles
+  exactly 1 tile away from a side or main tower can hold units and buildings (the body
+  is pushed clear of the tower on spawn). Units (and the built-in opponent)
   can target the main tower only after at least one side tower falls, but spells can
   damage it at any time. A main tower that takes damage from any source wakes up and
   shoots anything in its range; it also wakes when a side tower falls.
@@ -229,12 +235,21 @@ drawing or UI code:
   other lane when its target is there (an enemy unit inside its sight range, or a
   building a building-only unit targets). A unit locks onto the first thing it sees
   inside its sight range and keeps that target until the target dies, leaves sight
-  range, or (for the main tower) is no longer attackable. A unit with nothing in sight
-  marches along its lane road. While a side tower stands the road wraps around its outer
-  edge tiles, so units walk around the tower; when the tower is destroyed its
-  wrap-around is removed and units take the shortcut straight through the fallen
-  tower's spot, no sooner. Units and buildings cannot be placed on a standing tower or
-  another building.
+  range, or (for the main tower) is no longer attackable. An enemy unit that is right
+  next to a unit (body gap of 0.75 tile or less) always pulls that unit's target onto
+  itself, even when the unit is locked on a tower or a farther unit; Decoy Totem still
+  wins over this. The lane road is only a suggestion: a unit with nothing in sight heads
+  straight for its next tower (its lane tower, then the main tower, then the last tower
+  open) and crosses by the bridge that keeps its walk short; it does not walk road
+  corners like a robot. Steering turns a unit around standing tower footprints by
+  aiming for the nearer visible corner, and around other bodies by heading for a point
+  beside and past the body on the shorter side, so fast units run around slow allies.
+  Detours that would need water or the arena edge are skipped, so a heavy unit in a
+  choke point pushes through. Units cut straight through a fallen side tower's spot
+  only after that tower is destroyed (the lane route data drops that tower's wrap
+  then; the arena always draws the standing ring paths). A unit placed on a tile
+  touching a tower slides around that tower instead of stalling. Units and buildings
+  cannot be placed on a standing tower tile or another building.
 - **Energy:** starts at 5, max 10, 1 point every 2.8 s. It earns 2× from 2:00 remaining and
   3× during overtime. The bar has 10 light-blue segments and a decimal number on the left.
 - **Match:** 3:00 regular time + 1:00 overtime. Destroying the enemy main tower wins.

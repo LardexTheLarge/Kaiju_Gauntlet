@@ -21,16 +21,12 @@ import {
   clamp,
   distance,
   distanceToSquare,
-  firstReachOnRoute,
-  marchRoute,
+  isInWaterOffBridge,
   nextWaypoint,
-  projectOnRoute,
-  routeLength,
-  routePointAt,
+  segmentHitsSquare,
   toPlayableGround,
-  type Bridge,
   type DeploymentOpenings,
-  type LaneSide,
+  type Point,
 } from './pathing';
 import { createRng, randomSeed, shuffleCopy, type Rng } from './rng';
 import { BattleBot } from './bot';
@@ -498,20 +494,22 @@ export class MatchEngine {
 
   /**
    * True when a card may be placed at (x, y) for a team: the normal half and
-   * open-side rule, plus the body of the card must stay clear of tower bodies
-   * and standing buildings.
+   * open-side rule, then the card's tile must not overlap a standing tower
+   * footprint or a standing building. Tiles that touch a tower footprint
+   * (1 tile away from the tower) are legal; the body is pushed clear on spawn.
    */
   canPlaceCard(card: CardDefinition, team: Team, x: number, y: number): boolean {
     if (!canPlaceCardAt(card, team, x, y, this.deploymentOpenings(team))) return false;
     const body = this.cardBodyRadius(card);
     if (body === null) return true; // spells have no body
+    const tileHalf = ARENA.tile * 0.5;
     for (const tower of this.towers) {
       if (tower.health <= 0) continue;
-      if (distanceToSquare(x, y, tower.x, tower.y, tower.radius) < body) return false;
+      if (distanceToSquare(x, y, tower.x, tower.y, tower.radius) < tileHalf - 0.01) return false;
     }
     for (const unit of this.units) {
       if (!unit.isBuilding || unit.health <= 0) continue;
-      if (distance(x, y, unit.x, unit.y) < body + unit.radius) return false;
+      if (distance(x, y, unit.x, unit.y) < tileHalf + unit.radius * 0.5) return false;
     }
     return true;
   }
@@ -842,24 +840,35 @@ export class MatchEngine {
       let target = this.resolveTarget(unit.targetId);
       if (target && !this.targetStillInSight(unit, target)) target = null;
       // A Decoy Totem inside its target range changes the unit's target,
-      // even when the unit already locked onto something else.
+      // even when the unit already locked onto something else. Otherwise an
+      // enemy unit right next to this unit pulls it off any other target.
       const pull = this.totemInRange(unit);
-      if (pull && (!target || target.refId !== `u:${pull.id}`)) {
-        target = this.unitTarget(pull);
-        unit.targetId = target.refId;
+      if (pull) {
+        if (!target || target.refId !== `u:${pull.id}`) {
+          target = this.unitTarget(pull);
+          unit.targetId = target.refId;
+        }
+      } else {
+        const close = this.closeEnemyUnit(unit);
+        if (close && (!target || target.refId !== `u:${close.id}`)) {
+          target = this.unitTarget(close);
+          unit.targetId = target.refId;
+        }
       }
       if (!target) {
         target = this.chooseTarget(unit);
         unit.targetId = target ? target.refId : null;
       }
       if (!target) {
-        // Nothing in sight: march along the lane road toward the next tower.
+        // Nothing in sight: head for the next tower. The lane road is only a
+        // suggestion, so the unit walks straight at the tower and lets the
+        // steering go around other towers and bodies.
         const goal = this.marchTower(unit);
         if (!goal) {
           unit.moving = false;
           continue;
         }
-        this.marchAlongRoute(unit, goal, h);
+        this.moveUnitToward(unit, goal.x, goal.y, h, `t:${goal.id}`);
         continue;
       }
 
@@ -911,23 +920,32 @@ export class MatchEngine {
         continue;
       }
 
-      this.moveUnitToward(unit, target.x, target.y, h);
+      this.moveUnitToward(unit, target.x, target.y, h, target.refId);
     }
 
     this.resolveBodies();
   }
 
-  /** Moves a unit toward a point, routing around the river. */
+  /**
+   * Moves a unit toward a goal. The goal direction comes from the bridge-aware
+   * waypoint (the lane road is only a suggestion; units walk straight at their
+   * goal and never take road corners on purpose). Before moving, a short
+   * steering step turns the unit around tower footprints and around other
+   * bodies in its way, so a fast unit runs around a slow ally instead of
+   * waiting behind it. Detours that would need water or the arena edge are
+   * skipped, so a heavy unit in a choke point pushes through.
+   */
   private moveUnitToward(
     unit: UnitEntity,
     targetX: number,
     targetY: number,
     h: number,
-    preferredBridge?: Bridge,
+    ignoreRef: string | null = null,
   ): void {
-    const waypoint = nextWaypoint(unit, { x: targetX, y: targetY }, preferredBridge);
-    const wx = waypoint.x - unit.x;
-    const wy = waypoint.y - unit.y;
+    const waypoint = nextWaypoint(unit, { x: targetX, y: targetY });
+    const steer = this.steerPoint(unit, waypoint.x, waypoint.y, ignoreRef);
+    const wx = steer.x - unit.x;
+    const wy = steer.y - unit.y;
     const wlen = Math.hypot(wx, wy);
     if (wlen <= 1e-6) {
       unit.moving = false;
@@ -941,6 +959,166 @@ export class MatchEngine {
     unit.moving = true;
     // Keep a ground unit from ever sliding into the river outside a bridge.
     this.keepOnGround(unit);
+  }
+
+  /** True when a point is inside the playable area and not in water off a bridge. */
+  private isWalkablePoint(x: number, y: number): boolean {
+    const b = ARENA.bounds;
+    if (x < b.left || x > b.right || y < b.top || y > b.bottom) return false;
+    return !isInWaterOffBridge(x, y);
+  }
+
+  /**
+   * Remaining walk length from a corner of a tower's clear square to a target.
+   * When the straight line to the target is clear of the tower's collision
+   * square it is the plain distance; when the same tower still blocks it, the
+   * cost routes around one more corner, so a corner the unit already stands
+   * on is never scored as a free diagonal.
+   */
+  private legCost(
+    cx: number,
+    cy: number,
+    tx: number,
+    ty: number,
+    tower: { x: number; y: number },
+    contact: number,
+    half: number,
+  ): number {
+    if (!segmentHitsSquare(cx, cy, tx, ty, tower.x, tower.y, contact)) {
+      return distance(cx, cy, tx, ty);
+    }
+    let best = Number.POSITIVE_INFINITY;
+    for (const nx of [tower.x - half, tower.x + half]) {
+      for (const ny of [tower.y - half, tower.y + half]) {
+        if (distance(cx, cy, nx, ny) < 1) continue;
+        if (!this.isWalkablePoint(nx, ny)) continue;
+        if (segmentHitsSquare(cx, cy, nx, ny, tower.x, tower.y, contact)) continue;
+        best = Math.min(best, distance(cx, cy, nx, ny) + distance(nx, ny, tx, ty));
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Steering for one step toward a goal point. When the straight line to the
+   * goal is clear, the goal itself is returned. When a standing tower footprint
+   * blocks the line, the unit aims for the visible corner of the inflated tower
+   * square that gives the shorter detour. When another body blocks the line,
+   * the unit aims for a point beside and slightly past that body, on the side
+   * with the shorter detour, so it runs around the body. The goal is the unit's
+   * current target (or locked tower), so that target is never avoided.
+   */
+  private steerPoint(
+    unit: UnitEntity,
+    goalX: number,
+    goalY: number,
+    ignoreRef: string | null,
+  ): Point {
+    let tx = goalX;
+    let ty = goalY;
+
+    const towers = this.towers.filter(
+      (tower) => tower.health > 0 && ignoreRef !== `t:${tower.id}`,
+    );
+    const towerMargin = ARENA.tile * 0.2;
+    for (let pass = 0; pass < 3; pass += 1) {
+      let corner: Point | null = null;
+      let cornerScore = Number.POSITIVE_INFINITY;
+      for (const tower of towers) {
+        // Collision square of the tower for this body: the footprint grown by
+        // the unit radius. Corners sit a little outside it so the body clears
+        // the wall while it walks around.
+        const contact = tower.radius + unit.radius - 0.25;
+        const half = tower.radius + unit.radius + towerMargin;
+        const pressed =
+          distanceToSquare(unit.x, unit.y, tower.x, tower.y, tower.radius) < unit.radius;
+        // A pressed unit ignores its own overlap and only turns aside when the
+        // line ahead actually enters the tower footprint.
+        const blockHalf = pressed ? tower.radius : contact;
+        if (!segmentHitsSquare(unit.x, unit.y, tx, ty, tower.x, tower.y, blockHalf)) continue;
+        for (const cx of [tower.x - half, tower.x + half]) {
+          for (const cy of [tower.y - half, tower.y + half]) {
+            if (!this.isWalkablePoint(cx, cy)) continue;
+            // The corner the unit already stands on is no steering target.
+            if (distance(unit.x, unit.y, cx, cy) < 1) continue;
+            // A pressed unit slides along the wall to a walkable corner; any
+            // other unit only takes a corner it can walk to in a straight line.
+            if (!pressed && segmentHitsSquare(unit.x, unit.y, cx, cy, tower.x, tower.y, contact)) {
+              continue;
+            }
+            const score =
+              distance(unit.x, unit.y, cx, cy) + this.legCost(cx, cy, tx, ty, tower, contact, half);
+            if (score < cornerScore) {
+              cornerScore = score;
+              corner = { x: cx, y: cy };
+            }
+          }
+        }
+      }
+      if (!corner) break;
+      tx = corner.x;
+      ty = corner.y;
+    }
+
+    // Closest blocking body on the way to the (possibly tower-detoured) point.
+    let blocker: UnitEntity | null = null;
+    let blockerClearance = 0;
+    let blockerDistance = Number.POSITIVE_INFINITY;
+    const segX = tx - unit.x;
+    const segY = ty - unit.y;
+    const segLen = Math.hypot(segX, segY);
+    if (segLen > 1e-6) {
+      for (const other of this.units) {
+        if (other === unit || other.health <= 0 || ignoreRef === `u:${other.id}`) continue;
+        const clearance = unit.radius + other.radius + ARENA.tile * 0.15;
+        const toX = other.x - unit.x;
+        const toY = other.y - unit.y;
+        const centerDistance = Math.hypot(toX, toY);
+        if (centerDistance <= clearance) continue; // Already touching: let body collisions handle it.
+        if (centerDistance > segLen + clearance) continue;
+        const t = clamp((toX * segX + toY * segY) / (segLen * segLen), 0, 1);
+        const nearX = unit.x + segX * t;
+        const nearY = unit.y + segY * t;
+        if (distance(nearX, nearY, other.x, other.y) >= clearance) continue;
+        if (centerDistance < blockerDistance) {
+          blocker = other;
+          blockerDistance = centerDistance;
+          blockerClearance = clearance;
+        }
+      }
+    }
+
+    if (blocker) {
+      // Pass the blocker on the side that costs less, with a small bias to
+      // keep the side the unit is already facing.
+      const toGoalX = tx - blocker.x;
+      const toGoalY = ty - blocker.y;
+      const goalLen = Math.hypot(toGoalX, toGoalY);
+      const gx = goalLen > 1e-6 ? toGoalX / goalLen : 0;
+      const gy = goalLen > 1e-6 ? toGoalY / goalLen : 0;
+      const r = blockerClearance;
+      let best: Point | null = null;
+      let bestScore = Number.POSITIVE_INFINITY;
+      for (const sign of [1, -1]) {
+        const sx = blocker.x - gy * r * sign + gx * r * 0.8;
+        const sy = blocker.y + gx * r * sign + gy * r * 0.8;
+        if (!this.isWalkablePoint(sx, sy)) continue;
+        let score = distance(unit.x, unit.y, sx, sy) + distance(sx, sy, tx, ty);
+        const sdx = sx - unit.x;
+        const sdy = sy - unit.y;
+        const slen = Math.hypot(sdx, sdy) || 1;
+        score -= ((sdx * unit.facingX + sdy * unit.facingY) / slen) * 4;
+        if (score < bestScore) {
+          bestScore = score;
+          best = { x: sx, y: sy };
+        }
+      }
+      if (best) {
+        tx = best.x;
+        ty = best.y;
+      }
+    }
+    return { x: tx, y: ty };
   }
 
   /**
@@ -1049,9 +1227,10 @@ export class MatchEngine {
   }
 
   /**
-   * Where a unit with nothing in sight walks: its own lane tower while it stands,
-   * then the main tower or the last tower still open. The march keeps the lane
-   * bridge so the unit stays on the side of the map it was placed on.
+   * Where a unit with nothing in sight heads: its own lane tower while it
+   * stands, then the main tower or the last tower still open. The road is only
+   * a suggestion; the unit walks straight at the tower and crosses by the
+   * nearest bridge that keeps the walk short.
    */
   private marchTower(unit: UnitEntity): TowerEntity | null {
     const enemyTeam = otherTeam(unit.team);
@@ -1065,73 +1244,28 @@ export class MatchEngine {
   }
 
   /**
-   * Moves a marching unit along the lane road: 90 degree turns where the tower
-   * centers line up, wrapping around the standing side towers. A destroyed
-   * side tower removes its wrap-around, so units shortcut through that spot
-   * only after the tower falls.
+   * Nearest enemy fighting unit whose body is right next to this unit, or
+   * null. A unit switches to it even when it already locked onto a tower or a
+   * farther unit. Shellback Brute ignores units; totems are handled separately.
    */
-  private marchAlongRoute(unit: UnitEntity, goal: TowerEntity, h: number): void {
+  private closeEnemyUnit(unit: UnitEntity): UnitEntity | null {
+    if (unit.buildingOnly) return null;
     const enemyTeam = otherTeam(unit.team);
-    const ownSide = this.towers.find(
-      (tower) => tower.team === unit.team && tower.slot === unit.lane,
-    );
-    const enemySide = this.towers.find(
-      (tower) => tower.team === enemyTeam && tower.slot === unit.lane,
-    );
-    const route = marchRoute(
-      unit.team,
-      unit.lane as LaneSide,
-      ownSide ? ownSide.health > 0 : false,
-      enemySide ? enemySide.health > 0 : false,
-    );
-    const total = routeLength(route);
-    const sUnit = projectOnRoute(route, unit.x, unit.y);
-
-    // The route ends at the enemy main tower. For a side tower goal, stop at
-    // the first point on the road that reaches the tower's neighborhood.
-    let sGoal = total;
-    if (goal.slot !== 'main') {
-      const reach = firstReachOnRoute(route, goal.x, goal.y, goal.radius + ARENA.tile);
-      if (reach !== null) sGoal = reach;
-    }
-
-    let targetX: number;
-    let targetY: number;
-    if (sUnit >= sGoal - 1) {
-      // At the end of the road (or already past it): go straight for the tower.
-      targetX = goal.x;
-      targetY = goal.y;
-    } else {
-      // Head for the next corner of the road (or the goal point when it comes
-      // first), so every turn is a clean 90 degree turn at the road vertex.
-      let nextVertexS = total;
-      let acc = 0;
-      for (let i = 1; i < route.length; i += 1) {
-        acc += distance(route[i - 1].x, route[i - 1].y, route[i].x, route[i].y);
-        if (acc > sUnit + 0.5) {
-          nextVertexS = acc;
-          break;
-        }
+    let best: UnitEntity | null = null;
+    let bestGap = Number.POSITIVE_INFINITY;
+    for (const candidate of this.units) {
+      if (candidate.team !== enemyTeam || candidate.health <= 0 || candidate.kind === 'totem') {
+        continue;
       }
-      const point = routePointAt(route, Math.min(nextVertexS, sGoal));
-      targetX = point.x;
-      targetY = point.y;
+      const gap =
+        distance(unit.x, unit.y, candidate.x, candidate.y) - unit.radius - candidate.radius;
+      if (gap > ARENA.closeCombatGap) continue;
+      if (gap < bestGap) {
+        best = candidate;
+        bestGap = gap;
+      }
     }
-
-    const dx = targetX - unit.x;
-    const dy = targetY - unit.y;
-    const len = Math.hypot(dx, dy);
-    if (len <= 1e-6) {
-      unit.moving = false;
-      return;
-    }
-    const stepLength = Math.min(len, unit.speed * h);
-    unit.x += (dx / len) * stepLength;
-    unit.y += (dy / len) * stepLength;
-    unit.facingX = dx / len;
-    unit.facingY = dy / len;
-    unit.moving = true;
-    this.keepOnGround(unit);
+    return best;
   }
 
   private resolveTarget(refId: string | null): ResolvedTarget | null {
