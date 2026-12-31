@@ -100,7 +100,7 @@ export class BattleBot {
   /**
    * A legal spot for the card: the wanted point when it is legal, otherwise
    * the nearest legal point within a few tiles. So the bot never plays a unit
-   * or building inside a tower, another building or a corner rock.
+   * or building inside a tower, another building or a rock.
    */
   private placeableSpot(cardId: CardId, x: number, y: number): { x: number; y: number } | null {
     const card = getCard(cardId);

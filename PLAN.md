@@ -92,13 +92,16 @@ person can test the full match loop offline. The online friend match stays the n
    a Towers panel and a Cards panel that lists the cards not in the deck followed by 20
    blacked-out locked cards with a `?` name and a `?` Energy cost. The Towers panel under
    the Deck shows the Side Tower and Main Tower stats (health, damage, hit speed, range,
-   footprint and rules). Slot 1 is the battle deck; Slots 2–4 are locked. Slot 1 starts
-   empty on first run. Hovering a card shows a vertical stat list that follows the mouse
-   pointer; clicking a card opens a dropdown below it, the same width as the card, holding
-   only **Add/Remove** and **Info** (no name, type or cost). After a click the hover stats
-   stay hidden until the mouse moves again. Info opens a modal with full stats, an X to
-   close and an Add/Remove button. Each card face is filled with simple built-in vector
-   art, plus its name and cost. The result screen offers **Rematch** and **Back to Menu**.
+   footprint, and only the Awakens rule on the main tower) with a large blue tower badge.
+   The Deck tab scrolls with no visible scroll bar. Slot 1 is the battle deck; Slots 2–4
+   are locked. Slot 1 starts empty on first run. Hovering a card shows a vertical stat list
+   that follows the mouse pointer; clicking a card opens a dropdown flush under it (no gap,
+   flat touching edges, seamless dark transition), the same width as the card, holding only
+   **Add/Remove** and **Info** (no name, type or cost). After a click the hover stats stay
+   hidden until the mouse moves again. Info opens a modal with full stats, a card type pill
+   colored by type (Unit blue, Offense red, Support green, Building orange), an X to close
+   and an Add/Remove button. Each card face is filled with simple built-in vector art, plus
+   its name and cost. The result screen offers **Rematch** and **Back to Menu**.
    A tutorial will be added later; the old rule chips on the Battle tab were removed.
    UI rules (updated December 2026): keep wording short; the shell looks like a phone app
    on small screens and widens to a square frame (up to 860 px wide) on desktop. Five big
@@ -116,7 +119,8 @@ person can test the full match loop offline. The online friend match stays the n
    **left-click** on the arena places the selected card, and **left-click drag** from a
    hand card to the arena selects and places it in one move. While the dragged card is
    over the arena it hides. In both modes the same tile placement cursor follows the
-   pointer, and the legal tiles light up. Right-click or Esc cancels the selection.
+   pointer, and the legal tiles darken for unit and building cards. Right-click or Esc
+   cancels the selection.
 7. Match end: a match ends when either main tower is destroyed, or when overtime ends.
    If overtime ends, the side that dealt the most tower damage wins; equal damage is a draw.
    Regular time is 3:00, overtime is 1:00.
@@ -177,15 +181,18 @@ drawing or UI code:
 - **Arena grid (updated December 2026):** a tall portrait arena of **18 columns by 32
   rows** (the same tile count as Clash Royale), drawn as arena pixels with `TILE = 32`
   (576 × 1024). All ranges, radii, speeds and tower distances are defined in tiles in
-  `src/game/data.ts`, and stat lines show them in tiles. Both halves use the same light
-  blue field with dark blue grid lines, with no frame or rounded canvas edge. The white
-  lane roads (the same path that links the bridges to the main tower) run in straight
-  horizontal and vertical runs with **90 degree turns** where the side tower center
-  column meets the main tower center row, and make a **3.5 × 3.5 tile square centered
-  under each side tower**. There is no separate brown or wooden path. River: rows 15–16
-  (**2 tiles tall**). Bridges: columns 3.5 and 14.5 (far apart), each **2 tiles tall and
-  1 tile wide**, spanning the river exactly. The four grid corners (one tile each) hold a
-  small rock and are blocked for units and buildings. Side
+  `src/game/data.ts`, and stat lines show them in tiles. Both halves use a checkerboard
+  of light blue and slightly darker blue tiles (one square per tile) with even thin dark
+  blue grid lines, so there are no visible 4 × 4 chunks, with no frame or rounded canvas
+  edge. The white lane roads (the same path that links the bridges to the main tower) run
+  in straight horizontal and vertical runs with **90 degree turns** where the side tower
+  center column meets the main tower center row, and paint a **full 3.5 × 3.5 tile white
+  plaza centered under each side tower**. There is no separate brown or wooden path. The
+  plaza stays painted after its tower falls and the rubble sits inside it, so no part of
+  the path looks missing. River: rows 15–16 (**2 tiles tall**). Bridges: columns 3.5 and
+  14.5 (far apart), each **2 tiles tall and 1.5 tiles wide**, spanning the river exactly.
+  Eight tiles hold a small rock and are blocked for units and buildings: the four grid
+  corners plus the four riverside corners (left and right edge, rows 14 and 17). Side
   towers are **3 × 3 tiles**, line up with the bridges at columns 3.5 and 14.5 and stay
   **2 tiles from the left and right edges** (columns 2–4 and 13–15); they sit on rows
   6–8 (enemy) and 23–25 (player): **6 tiles clear of the river** so their 5.5 tile range
@@ -197,10 +204,12 @@ drawing or UI code:
   enemy's towers (side and main) sit on the tower's top edge as seen from the player's
   side; the bar number overlaps the bar's bottom edge. The main tower shows its health
   only after one side tower is destroyed. Placement snaps to the center of the tile under
-  the cursor, and the legal tiles light up while a card is selected. Unplaceable tiles
-  turn transparent red only while the pointer is over a tile where the card cannot go, and
-  the river keeps its normal water color; locked areas have no color otherwise. The canvas is the same width as
-  the hand and Energy bar, and the timer is large and has no background box.
+  the cursor, and the legal tiles darken while a unit or building card is selected.
+  Unplaceable tiles turn transparent red only while the pointer is over a tile where the
+  card cannot go, and the river keeps its normal water color; locked areas have no color
+  otherwise. An open enemy side is marked with a thin blue outline only, with no blue fill
+  that could look like the river. The canvas is the same width as the hand and Energy bar,
+  and the timer is large and has no background box.
 - **Pacing (updated December 2026):** unit names, spell names, health and damage stay the
   same, but movement, attack speed and tower attack speed are much slower. Energy gain is
   unchanged.
@@ -239,10 +248,10 @@ drawing or UI code:
   the opponent's half on a side whose side tower is destroyed (both sides when both side
   towers are destroyed), but only within **4 tiles of the river**; the area near the main
   tower stays locked. Units and buildings cannot be placed in the river, on a bridge, in
-  a standing tower or another building, or on a corner rock. This holds for the player and
+  a standing tower or another building, or on a rock. This holds for the player and
   for the bot, and a Rift Toss cast onto a tower drops its hatchling on the nearest free
   ground. There are only two bridges, one on the left and one on the right (2 tiles tall,
-  1 tile wide); units cross the river only at those bridges. A unit keeps to the lane it
+  1.5 tiles wide); units cross the river only at those bridges. A unit keeps to the lane it
   was placed on and only moves to the other lane when its target is there (an enemy unit
   inside its sight range, or a building a building-only unit targets). A unit locks onto
   the first thing it sees inside its sight range and keeps that target until the target
@@ -252,17 +261,19 @@ drawing or UI code:
   Totem changes a unit's target only when the totem is closer to the unit than the
   current target (or the first target it would pick), so a unit next to a tower does not
   leave for a farther totem. The lane road is only a suggestion: a unit with nothing in
-  sight heads straight for its next tower (its lane tower, then the main tower, then the
-  last tower open) and crosses by the bridge that keeps its walk short; it does not walk
-  road corners like a robot. Steering turns a unit around standing tower footprints by
-  aiming for the nearer visible corner, and around other bodies by heading for a point
-  beside and past the body on the shorter side, so fast units run around slow allies.
-  Detours that would need water or the arena edge are skipped, so a heavy unit in a
-  choke point pushes through. Units cut straight through a fallen side tower's spot
-  only after that tower is destroyed (the lane route data drops that tower's square
-  then; the arena always draws the standing road squares). A unit placed on a tile
+  sight heads straight for its next tower (its lane tower while it stands, otherwise the
+  nearest targetable tower, so a unit in a newly opened area goes to the nearer remaining
+  side tower before the main tower) and crosses by the bridge that keeps its walk short;
+  it does not walk road corners like a robot. Steering turns a unit around standing tower
+  footprints by aiming for the nearer visible corner, and around enemy bodies by heading
+  for a point beside and past the body on the shorter side. Allied bodies are never
+  steered around: a unit keeps walking forward and slips past the ally in front with body
+  collision (allied bodies also slide sideways on contact), so two allies do not get stuck
+  at a choke point such as a bridge. Detours that would need water or the arena edge are
+  skipped, so a heavy unit in a choke point pushes through. Units can pass a fallen side
+  tower's spot because its full path plaza stays painted. A unit placed on a tile
   touching a tower slides around that tower instead of stalling. Units and buildings
-  cannot be placed on a standing tower tile, another building or a corner rock.
+  cannot be placed on a standing tower tile, another building or a rock.
 - **Energy:** starts at 5, max 10, 1 point every 2.8 s. It earns 2× from 2:00 remaining and
   3× during overtime. The bar has 10 light-blue segments and a decimal number on the left.
 - **Match:** 3:00 regular time + 1:00 overtime. Destroying the enemy main tower wins.

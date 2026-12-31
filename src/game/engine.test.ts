@@ -9,6 +9,7 @@ import {
   TILE,
   TOWERS,
   getCardStatLines,
+  getTowerStatLines,
   isCompleteDeck,
   type CardId,
   type Team,
@@ -97,6 +98,14 @@ describe('card data and deck rules', () => {
     }
   });
 
+  it('shows tower stats without the Guard row on side towers or the Unlocks row on the main tower', () => {
+    const sideLabels = getTowerStatLines('side').map((line) => line.label);
+    const mainLabels = getTowerStatLines('main').map((line) => line.label);
+    expect(sideLabels).not.toContain('Guard');
+    expect(mainLabels).not.toContain('Unlocks');
+    expect(mainLabels).toContain('Awakens');
+  });
+
   it('only accepts a complete deck of 8 different cards', () => {
     expect(isCompleteDeck(ALL_CARD_IDS)).toBe(true);
     expect(isCompleteDeck(ALL_CARD_IDS.slice(0, 7))).toBe(false);
@@ -138,9 +147,9 @@ describe('tile grid arena', () => {
     expect(towers.left.y - TOWERS.side.radius - ARENA.riverBottom).toBe(TILE * 6);
     expect(ARENA.riverTop - (enemy.left.y + TOWERS.side.radius)).toBe(TILE * 6);
 
-    // River is 2 tiles tall; each bridge is 1 tile wide and 2 tiles tall.
+    // River is 2 tiles tall; each bridge is 1.5 tiles wide and 2 tiles tall.
     expect(ARENA.riverBottom - ARENA.riverTop).toBe(TILE * 2);
-    expect(ARENA.bridgeHalfWidth * 2).toBe(TILE);
+    expect(ARENA.bridgeHalfWidth * 2).toBe(TILE * 1.5);
 
     // Main towers are 4 x 4 tiles, 1 tile from the bottom and top edges.
     expect(TOWERS.main.sizeTiles).toBe(4);
@@ -348,19 +357,29 @@ describe('card placement and Energy cost', () => {
     expect(canPlaceCardAt(unit, 'enemy', 464, 640, leftOpen)).toBe(false);
   });
 
-  it('blocks the four grid corners with rocks for units and buildings on both sides', () => {
+  it('blocks the four grid corners and four riverside corners with rocks for units and buildings on both sides', () => {
     const engine = makeEngine(58);
     const rock = CARDS_BY_ID['ember-hatchling'];
     const spell = CARDS_BY_ID['meteor-call'];
-    expect(ARENA.cornerRocks).toHaveLength(4);
+    expect(ARENA.cornerRocks).toHaveLength(8);
     for (const corner of ARENA.cornerRocks) {
       expect(engine.canPlaceCard(rock, 'player', corner.x, corner.y)).toBe(false);
       expect(engine.canPlaceCard(rock, 'enemy', corner.x, corner.y)).toBe(false);
       expect(engine.canPlaceCard(spell, 'player', corner.x, corner.y)).toBe(true);
     }
-    // The corner rocks sit on the corner tiles of the 18 x 32 grid.
+    // Four grid corners plus the left and right corners next to the river on
+    // both halves (rows 14 and 17 of the 18 x 32 grid).
     const corners = ARENA.cornerRocks.map((c) => `${Math.floor(c.x / TILE)},${Math.floor(c.y / TILE)}`);
-    expect(corners.sort()).toEqual(['0,0', '0,31', '17,0', '17,31']);
+    expect(corners.sort()).toEqual([
+      '0,0',
+      '0,14',
+      '0,17',
+      '0,31',
+      '17,0',
+      '17,14',
+      '17,17',
+      '17,31',
+    ]);
   });
 
   it('pays the card cost and refuses a play without enough Energy', () => {
@@ -512,7 +531,7 @@ describe('bridges and lanes', () => {
     }
   });
 
-  it('steers a fast unit around a slow allied Shellback Brute instead of waiting behind it', () => {
+  it('lets a fast unit slip past a slow allied Shellback Brute instead of steering around it', () => {
     const engine = makeEngine(56);
     forceHand(engine, 'player', 'shellback-brute', 10);
     expect(engine.playCard('player', 0, 288, 640).ok).toBe(true);
@@ -535,49 +554,90 @@ describe('bridges and lanes', () => {
     expect(brute.lane).toBe('right');
   });
 
-  it('draws lane roads with 90 degree turns that wrap the side towers and shortcut fallen ones', () => {
+  it('sends a Shellback Brute to the remaining side tower when it is closer than the main tower', () => {
+    const engine = makeEngine(62);
+    getTower(engine, 'enemy', 'left').health = 0;
+    forceHand(engine, 'player', 'shellback-brute', 10);
+    // New open area on the left, the tile closest to the enemy right side tower.
+    expect(engine.playCard('player', 0, 272, 368).ok).toBe(true);
+    const brute = engine.units.find((unit) => unit.kind === 'brute')!;
+    let targeted: string | null = null;
+    for (let i = 0; i < 200 && !targeted; i += 1) {
+      engine.step(0.05);
+      if (brute.targetId) targeted = brute.targetId;
+    }
+    // The right side tower is nearer than the main tower, so the brute walks
+    // toward it and locks onto it instead of heading for the main tower.
+    expect(targeted).toBe('t:enemy-right');
+    expect(brute.x).toBeGreaterThan(272);
+  });
+
+  it('lets a fast allied unit slip past a slow ally and cross the bridge', () => {
+    const engine = makeEngine(63);
+    forceHand(engine, 'player', 'ember-hatchling', 10);
+    expect(engine.playCard('player', 0, 464, 640).ok).toBe(true);
+    const front = engine.units[0];
+    front.speed = TILE * 0.7;
+    forceHand(engine, 'player', 'ember-hatchling', 10);
+    expect(engine.playCard('player', 0, 464, 592).ok).toBe(true);
+    const back = engine.units[1];
+
+    for (let i = 0; i < 400 && engine.units.includes(front) && engine.units.includes(back); i += 1) {
+      engine.step(0.05);
+      if (front.y < ARENA.riverTop && back.y < ARENA.riverTop) break;
+    }
+    expect(engine.units).toContain(front);
+    expect(engine.units).toContain(back);
+    expect(front.y).toBeLessThan(ARENA.riverTop);
+    expect(back.y).toBeLessThan(ARENA.riverTop);
+  });
+
+  it('never slides an allied Decoy Totem when a friendly unit walks into it', () => {
+    const engine = makeEngine(64);
+    forceHand(engine, 'player', 'decoy-totem', 10);
+    expect(engine.playCard('player', 0, 288, 700).ok).toBe(true);
+    const totem = engine.units.find((unit) => unit.kind === 'totem')!;
+    forceHand(engine, 'player', 'ember-hatchling', 10);
+    expect(engine.playCard('player', 0, 288, 750).ok).toBe(true);
+    const hatchling = engine.units.find((unit) => unit.kind === 'hatchling')!;
+    const startX = totem.x;
+    const startY = totem.y;
+    for (let i = 0; i < 60; i += 1) engine.step(0.05);
+    // The hatchling reaches the totem; the building body barely moves and is
+    // never slid sideways.
+    expect(hatchling.health).toBeGreaterThan(0);
+    expect(totem.x).toBeCloseTo(startX, 5);
+    expect(totem.y).toBeCloseTo(startY, 5);
+  });
+
+  it('draws lane roads with 90 degree turns and a 3.5 x 3.5 tile plaza under each side tower', () => {
     for (const lane of ['left', 'right'] as const) {
-      const alive = laneRoutePath(lane, true, true);
+      const route = laneRoutePath(lane);
       // Every segment is a straight horizontal or vertical run (90 degree turns).
-      for (let i = 1; i < alive.length; i += 1) {
-        const dx = Math.abs(alive[i].x - alive[i - 1].x);
-        const dy = Math.abs(alive[i].y - alive[i - 1].y);
+      for (let i = 1; i < route.length; i += 1) {
+        const dx = Math.abs(route[i].x - route[i - 1].x);
+        const dy = Math.abs(route[i].y - route[i - 1].y);
         expect(dx < 1e-6 || dy < 1e-6).toBe(true);
       }
-      // The white road makes a 3.5 x 3.5 tile square centered under each side
-      // tower: its centerline runs 0.25 tile outside the 3 x 3 tower footprint.
+      // The lane road runs straight through the center of every side tower on
+      // both halves, so the full plaza under a fallen tower stays on the road.
       for (const team of ['player', 'enemy'] as Team[]) {
         const tower = ARENA.towerPositions[team][lane];
-        const offsets = alive.map((point) =>
-          distanceToSquare(point.x, point.y, tower.x, tower.y, TOWERS.side.radius),
-        );
-        expect(Math.min(...offsets)).toBeCloseTo(TILE * 0.25, 5);
-        for (const sx of [-1, 1]) {
-          for (const sy of [-1, 1]) {
-            const cornerX = tower.x + sx * TILE * 1.75;
-            const cornerY = tower.y + sy * TILE * 1.75;
-            expect(
-              alive.some((point) => Math.hypot(point.x - cornerX, point.y - cornerY) < 1e-6),
-            ).toBe(true);
-          }
-        }
+        const crossesTower = route.some((point, index) => {
+          if (index === 0) return false;
+          const prev = route[index - 1];
+          const sameX = Math.abs(prev.x - tower.x) < 1e-6 && Math.abs(point.x - tower.x) < 1e-6;
+          const minY = Math.min(prev.y, point.y);
+          const maxY = Math.max(prev.y, point.y);
+          return sameX && tower.y >= minY && tower.y <= maxY;
+        });
+        expect(crossesTower).toBe(true);
       }
-
-      // After the enemy side tower falls, its wrap-around is removed and the
-      // road runs straight through the fallen tower's spot.
-      const shortcut = laneRoutePath(lane, true, false);
-      expect(shortcut.length).toBeLessThan(alive.length);
-      const tower = ARENA.towerPositions.enemy[lane];
-      const crossesTower = shortcut.some((point, index) => {
-        if (index === 0) return false;
-        const prev = shortcut[index - 1];
-        const sameX = Math.abs(prev.x - tower.x) < 1e-6 && Math.abs(point.x - tower.x) < 1e-6;
-        const minY = Math.min(prev.y, point.y);
-        const maxY = Math.max(prev.y, point.y);
-        return sameX && tower.y >= minY && tower.y <= maxY;
-      });
-      expect(crossesTower).toBe(true);
     }
+    // The white plaza under each side tower is 3.5 x 3.5 tiles, 0.25 tile wider
+    // than the 3 x 3 tower footprint on every side.
+    expect(ARENA.sideRoadHalf * 2).toBe(TILE * 3.5);
+    expect(ARENA.sideRoadHalf - TOWERS.side.radius).toBeCloseTo(TILE * 0.25, 5);
   });
 });
 
@@ -1222,7 +1282,7 @@ describe('support cards', () => {
 });
 
 describe('AI opponent simulation', () => {
-  it('never places units or buildings inside a tower, building or corner rock', () => {
+  it('never places units or buildings inside a tower, building or rock', () => {
     const engine = new MatchEngine({ playerDeck: DECK, seed: 42, enableBot: true });
     let checked = 0;
     for (let i = 0; i < 1400 && engine.phase !== 'ended'; i += 1) {

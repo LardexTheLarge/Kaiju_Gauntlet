@@ -496,7 +496,7 @@ export class MatchEngine {
   /**
    * True when a card may be placed at (x, y) for a team: the normal half and
    * open-side rule, then the card's tile must not overlap a standing tower
-   * footprint, a corner rock or a standing building. This applies to both
+   * footprint, a rock or a standing building. This applies to both
    * teams. Tiles that touch a tower footprint (1 tile away from the tower) are
    * legal; the body is pushed clear on spawn.
    */
@@ -791,7 +791,7 @@ export class MatchEngine {
 
   /**
    * Nearest free ground point for a unit spawned by a spell: not in water off
-   * a bridge, not inside a standing tower, building or corner rock, and inside
+   * a bridge, not inside a standing tower, building or rock, and inside
    * the arena. So a Rift Toss cast onto a tower never drops a unit in it.
    */
   private groundSpawnPoint(cardId: CardId, x: number, y: number): Point {
@@ -979,10 +979,12 @@ export class MatchEngine {
    * Moves a unit toward a goal. The goal direction comes from the bridge-aware
    * waypoint (the lane road is only a suggestion; units walk straight at their
    * goal and never take road corners on purpose). Before moving, a short
-   * steering step turns the unit around tower footprints and around other
-   * bodies in its way, so a fast unit runs around a slow ally instead of
-   * waiting behind it. Detours that would need water or the arena edge are
-   * skipped, so a heavy unit in a choke point pushes through.
+   * steering step turns the unit around tower footprints and around enemy
+   * bodies in its way. Allied units are never steered around: a unit keeps
+   * walking forward and slips past an ally in front with the body collision,
+   * so allies do not get stuck on each other at choke points such as a
+   * bridge. Detours that would need water or the arena edge are skipped, so a
+   * heavy unit in a choke point pushes through.
    */
   private moveUnitToward(
     unit: UnitEntity,
@@ -1053,10 +1055,12 @@ export class MatchEngine {
    * Steering for one step toward a goal point. When the straight line to the
    * goal is clear, the goal itself is returned. When a standing tower footprint
    * blocks the line, the unit aims for the visible corner of the inflated tower
-   * square that gives the shorter detour. When another body blocks the line,
+   * square that gives the shorter detour. When an enemy body blocks the line,
    * the unit aims for a point beside and slightly past that body, on the side
-   * with the shorter detour, so it runs around the body. The goal is the unit's
-   * current target (or locked tower), so that target is never avoided.
+   * with the shorter detour, so it runs around the enemy. Allied bodies are
+   * ignored here so the unit keeps moving forward and slips past them. The
+   * goal is the unit's current target (or locked tower), so that target is
+   * never avoided.
    */
   private steerPoint(
     unit: UnitEntity,
@@ -1120,6 +1124,9 @@ export class MatchEngine {
     if (segLen > 1e-6) {
       for (const other of this.units) {
         if (other === unit || other.health <= 0 || ignoreRef === `u:${other.id}`) continue;
+        // Allies are not avoided by steering: the unit walks straight on and
+        // the body collision lets it slip past the ally in front.
+        if (other.team === unit.team) continue;
         const clearance = unit.radius + other.radius + ARENA.tile * 0.15;
         const toX = other.x - unit.x;
         const toY = other.y - unit.y;
@@ -1249,12 +1256,20 @@ export class MatchEngine {
           ny /= dist;
           const overlap = minDist - dist;
           const total = a.mass + b.mass;
-          const aShare = b.mass / total;
-          const bShare = a.mass / total;
+          // Buildings are fixed bodies: only the other body moves.
+          const aShare = a.isBuilding ? 0 : b.isBuilding ? 1 : b.mass / total;
+          const bShare = b.isBuilding ? 0 : a.isBuilding ? 1 : a.mass / total;
           a.x -= nx * overlap * aShare;
           a.y -= ny * overlap * aShare;
           b.x += nx * overlap * bShare;
           b.y += ny * overlap * bShare;
+
+          // Allied fighting units also slide sideways, so a unit behind an
+          // ally slips past it instead of locking up in a choke point such as a
+          // bridge. Buildings are solid and never slip.
+          if (a.team === b.team && !a.isBuilding && !b.isBuilding) {
+            this.slipAllyPast(a, b, overlap, nx, ny);
+          }
         }
       }
       for (const body of bodies) {
@@ -1270,6 +1285,35 @@ export class MatchEngine {
     }
   }
 
+  /**
+   * Nudges two colliding allied units sideways along the tangent of the
+   * trailing unit's heading, toward the side it is already offset to. This lets
+   * it slip past the ally in front without any steering around it.
+   */
+  private slipAllyPast(
+    a: UnitEntity,
+    b: UnitEntity,
+    overlap: number,
+    nx: number,
+    ny: number,
+  ): void {
+    const aToward = a.moving && a.facingX * nx + a.facingY * ny > 0.2;
+    const bToward = b.moving && b.facingX * -nx + b.facingY * -ny > 0.2;
+    const follower = aToward ? a : bToward ? b : null;
+    if (!follower) return;
+    const other = follower === a ? b : a;
+    const tx = -follower.facingY;
+    const ty = follower.facingX;
+    let side = tx * (follower.x - other.x) + ty * (follower.y - other.y);
+    if (Math.abs(side) < 0.5) side = (a.id + b.id) % 2 === 0 ? 1 : -1;
+    const dir = side >= 0 ? 1 : -1;
+    const slip = overlap * 0.45;
+    follower.x += tx * dir * slip;
+    follower.y += ty * dir * slip;
+    other.x -= tx * dir * slip * 0.2;
+    other.y -= ty * dir * slip * 0.2;
+  }
+
   /** A unit target is dropped when it leaves the unit's sight range; towers stay locked. */
   private targetStillInSight(unit: UnitEntity, target: ResolvedTarget): boolean {
     if (target.kind === 'tower') return true;
@@ -1282,9 +1326,10 @@ export class MatchEngine {
 
   /**
    * Where a unit with nothing in sight heads: its own lane tower while it
-   * stands, then the main tower or the last tower still open. The road is only
-   * a suggestion; the unit walks straight at the tower and crosses by the
-   * nearest bridge that keeps the walk short.
+   * stands, otherwise the nearest targetable tower (the other side tower can
+   * be closer than the main tower). The road is only a suggestion; the unit
+   * walks straight at the tower and crosses by the nearest bridge that keeps
+   * the walk short.
    */
   private marchTower(unit: UnitEntity): TowerEntity | null {
     const enemyTeam = otherTeam(unit.team);
@@ -1293,8 +1338,17 @@ export class MatchEngine {
     );
     if (towers.length === 0) return null;
     const sameLane = towers.find((tower) => tower.slot === unit.lane);
-    const main = towers.find((tower) => tower.slot === 'main');
-    return sameLane ?? main ?? towers[0];
+    if (sameLane) return sameLane;
+    let nearest = towers[0];
+    let nearestGap = Number.POSITIVE_INFINITY;
+    for (const tower of towers) {
+      const gap = distanceToSquare(unit.x, unit.y, tower.x, tower.y, tower.radius);
+      if (gap < nearestGap) {
+        nearestGap = gap;
+        nearest = tower;
+      }
+    }
+    return nearest;
   }
 
   /**

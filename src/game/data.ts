@@ -131,8 +131,8 @@ export const ARENA = {
   /** River band: rows 15 and 16 (two tiles tall). */
   riverTop: tiles(15),
   riverBottom: tiles(17),
-  /** Half width of a bridge deck: the bridge is 1 tile wide (2 tiles tall). */
-  bridgeHalfWidth: tiles(0.5),
+  /** Half width of a bridge deck: the bridge is 1.5 tiles wide (2 tiles tall). */
+  bridgeHalfWidth: tiles(0.75),
   /** Gap between the river edge and the point where a unit lines up for a bridge. */
   bankInset: tiles(0.25),
   /** Two bridges, far apart near the left and right sides (columns 3.5 and 14.5). */
@@ -147,18 +147,27 @@ export const ARENA = {
   /** Extra inset used when a Rift Toss spawn must be moved onto ground. */
   riftGroundInset: tiles(0.375),
   /**
-   * Centerline half-size of the white lane road square (3.5 x 3.5 tiles) that
-   * runs under each side tower.
+   * Half-size of the white lane plaza square (3.5 x 3.5 tiles) painted under
+   * each side tower. The plaza stays painted after the tower falls.
    */
   sideRoadHalf: tiles(1.75),
-  /** Centers of the four small rocks that block the four grid corners. */
+  /**
+   * Centers of the eight small rocks: one blocks each of the four grid
+   * corners, and one sits in each riverside corner of both halves (left and
+   * right edge, just next to the river).
+   */
   cornerRocks: [
     { x: tiles(0.5), y: tiles(0.5) },
     { x: GRID_W - tiles(0.5), y: tiles(0.5) },
     { x: tiles(0.5), y: GRID_H - tiles(0.5) },
     { x: GRID_W - tiles(0.5), y: GRID_H - tiles(0.5) },
+    // Riverside corners: enemy side (row 14) and player side (row 17).
+    { x: tiles(0.5), y: tiles(14.5) },
+    { x: GRID_W - tiles(0.5), y: tiles(14.5) },
+    { x: tiles(0.5), y: tiles(17.5) },
+    { x: GRID_W - tiles(0.5), y: tiles(17.5) },
   ],
-  /** Half-size of a corner rock body. */
+  /** Half-size of a rock body. */
   cornerRockHalf: tiles(0.42),
   /** Edge-to-edge gap at which a unit right next to an enemy unit switches to it. */
   closeCombatGap: tiles(0.75),
@@ -559,10 +568,7 @@ export function getTowerStatLines(kind: 'side' | 'main'): Array<{ label: string;
     { label: 'Footprint', value: `${t.sizeTiles} × ${t.sizeTiles} tiles` },
   ];
   if (kind === 'main') {
-    lines.push({ label: 'Unlocks', value: 'After 1 side tower falls' });
     lines.push({ label: 'Awakens', value: 'When damaged' });
-  } else {
-    lines.push({ label: 'Guard', value: 'One on each lane' });
   }
   return lines;
 }

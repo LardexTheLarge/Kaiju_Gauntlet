@@ -25,7 +25,8 @@ const RED: MapTowerPalette = {
   light: '#fca5a5',
 };
 
-const FIELD = '#bfe3f2';
+const FIELD_LIGHT = '#d2ecf8';
+const FIELD_DARK = '#b9def2';
 const GRID_LINE = '#1d4e89';
 const ROAD = '#eaf6fd';
 const ROAD_EDGE = '#5b93c4';
@@ -76,11 +77,12 @@ function mapRock(cx: number, cy: number): string {
 
 /**
  * Arena preview on the battle menu. It uses the same geometry and colors as
- * the in-game arena: 18 x 32 tile grid, light blue field with dark blue grid
- * lines, river rows 15-16, two 1 tile wide bridges at columns 3.5 and 14.5,
- * 3 x 3 side towers 6 tiles from the river, 4 x 4 main towers 1 tile from the
- * top and bottom edges, four corner rocks, and the white 90 degree lane roads
- * with a 3.5 x 3.5 tile square under each side tower.
+ * the in-game arena: 18 x 32 checkerboard tile grid (light blue and slightly
+ * darker blue), even dark blue grid lines, river rows 15-16, two 1.5 tile wide
+ * bridges at columns 3.5 and 14.5, 3 x 3 side towers 6 tiles from the river,
+ * 4 x 4 main towers 1 tile from the top and bottom edges, eight rocks (four
+ * grid corners and four riverside corners), and the white 90 degree lane
+ * roads with a 3.5 x 3.5 tile plaza under each side tower.
  */
 export function arenaMapSvg(): string {
   const W = ARENA.width;
@@ -89,9 +91,35 @@ export function arenaMapSvg(): string {
   const riverTop = ARENA.riverTop;
   const riverBottom = ARENA.riverBottom;
 
+  // Checkerboard field: light blue and a slightly darker blue, one square per
+  // tile, so the grid has no visible 4 x 4 chunk pattern.
+  const checkerParts: string[] = [];
+  for (let row = 0; row < ARENA.rows; row += 1) {
+    for (let col = 0; col < ARENA.cols; col += 1) {
+      checkerParts.push(
+        `<rect x="${col * tile}" y="${row * tile}" width="${tile}" height="${tile}" fill="${(col + row) % 2 === 0 ? FIELD_LIGHT : FIELD_DARK}"/>`,
+      );
+    }
+  }
+
+  // A full 3.5 x 3.5 tile white plaza is painted under each side tower.
+  const plazaHalf = ARENA.sideRoadHalf;
+  const plazas: string[] = [];
+  for (const team of ['enemy', 'player'] as Team[]) {
+    for (const lane of ['left', 'right'] as const) {
+      const pos = ARENA.towerPositions[team][lane];
+      plazas.push(
+        `<rect x="${pos.x - plazaHalf - 2}" y="${pos.y - plazaHalf - 2}" width="${plazaHalf * 2 + 4}" height="${plazaHalf * 2 + 4}" rx="6" fill="${ROAD_EDGE}"/>`,
+      );
+      plazas.push(
+        `<rect x="${pos.x - plazaHalf}" y="${pos.y - plazaHalf}" width="${plazaHalf * 2}" height="${plazaHalf * 2}" rx="4" fill="${ROAD}"/>`,
+      );
+    }
+  }
+
   // Roads follow the same lane route the units walk.
   const roads = (['left', 'right'] as const).map((lane) => {
-    const points = laneRoutePath(lane, true, true)
+    const points = laneRoutePath(lane)
       .map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`)
       .join(' ');
     return `
@@ -99,25 +127,23 @@ export function arenaMapSvg(): string {
       <polyline points="${points}" fill="none" stroke="${ROAD}" stroke-width="38" stroke-linejoin="round" stroke-linecap="round"/>`;
   });
 
-  // Dark blue tile grid: thin lines each tile, stronger lines every 4 tiles.
+  // Even dark blue tile grid: one thin line per tile.
   const gridParts: string[] = [];
   for (let col = 0; col <= ARENA.cols; col += 1) {
     const x = col * tile;
-    const major = col % 4 === 0;
     gridParts.push(
-      `<line x1="${x}" y1="0" x2="${x}" y2="${H}" stroke="${GRID_LINE}" stroke-opacity="${major ? 0.42 : 0.24}" stroke-width="${major ? 2 : 1.2}"/>`,
+      `<line x1="${x}" y1="0" x2="${x}" y2="${H}" stroke="${GRID_LINE}" stroke-opacity="0.22" stroke-width="1.2"/>`,
     );
   }
   for (let row = 0; row <= ARENA.rows; row += 1) {
     const y = row * tile;
-    const major = row % 4 === 0;
     gridParts.push(
-      `<line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="${GRID_LINE}" stroke-opacity="${major ? 0.42 : 0.24}" stroke-width="${major ? 2 : 1.2}"/>`,
+      `<line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="${GRID_LINE}" stroke-opacity="0.22" stroke-width="1.2"/>`,
     );
   }
 
   // Bridges: the only safe crossings, centered on columns 3.5 and 14.5.
-  // Each bridge is 1 tile wide and 2 tiles tall, so it spans the river exactly.
+  // Each bridge is 1.5 tiles wide and 2 tiles tall, so it spans the river exactly.
   const bridges = ARENA.bridges
     .map((bridge) => {
       const hw = ARENA.bridgeHalfWidth;
@@ -139,7 +165,7 @@ export function arenaMapSvg(): string {
     })
     .join('');
 
-  // Small rocks block the four corners of the grid.
+  // Small rocks block the four grid corners and the four riverside corners.
   const rocks = ARENA.cornerRocks.map((rock) => mapRock(rock.x, rock.y)).join('');
 
   // Towers: side towers are 3 x 3, main towers are 4 x 4, 1 tile from the edge.
@@ -165,8 +191,9 @@ export function arenaMapSvg(): string {
   };
 
   return `
-  <svg class="arena-map" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Arena map: light blue field with a dark blue 18 by 32 tile grid. Your blue towers are at the bottom and Vex's red towers are at the top. Each side has one 4 by 4 main tower and two 3 by 3 side towers on the lanes. A river crosses the middle with two bridges at the left and right lanes. Small rocks block the four corners. A white road runs from each main tower to a 3.5 by 3.5 tile square under each side tower and on to the bridge and the other side.">
-    <rect width="${W}" height="${H}" fill="${FIELD}"/>
+  <svg class="arena-map" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Arena map: light blue and slightly darker blue checkerboard 18 by 32 tile field with even dark blue grid lines. Your blue towers are at the bottom and Vex's red towers are at the top. Each side has one 4 by 4 main tower and two 3 by 3 side towers on the lanes. A river crosses the middle with two 1.5 tile wide bridges at the left and right lanes. Small rocks block the four grid corners and the four corners next to the river. A white road runs from each main tower to a 3.5 by 3.5 tile plaza under each side tower and on to the bridge and the other side.">
+    <g>${checkerParts.join('')}</g>
+    <g>${plazas.join('')}</g>
     <g>${roads.join('')}</g>
     <g>${gridParts.join('')}</g>
     <rect x="0" y="${riverTop}" width="${W}" height="${riverBottom - riverTop}" fill="${WATER}"/>

@@ -385,11 +385,11 @@ export class App {
     const rows = getTowerStatLines(kind)
       .map((line) => `<div><dt>${line.label}</dt><dd>${line.value}</dd></div>`)
       .join('');
-    // Small blue badge shows the footprint: a 3 x 3 square or a 6 x 6 square.
+    // Large blue badge shows the tower shape: a 4 x 4 square or a 3 x 3 square.
     const badge =
       kind === 'main'
-        ? '<svg viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="2" fill="#3b82f6" stroke="#0f2f6b" stroke-width="1"/><rect x="3.6" y="3.6" width="4.8" height="4.8" rx="1" fill="#93c5fd"/></svg>'
-        : '<svg viewBox="0 0 12 12" aria-hidden="true"><rect x="3.2" y="3.2" width="5.6" height="5.6" rx="1.4" fill="#3b82f6" stroke="#0f2f6b" stroke-width="1"/><rect x="5" y="5" width="2" height="2" rx=".5" fill="#93c5fd"/></svg>';
+        ? '<svg viewBox="0 0 12 12" aria-hidden="true"><rect x="0.6" y="0.6" width="10.8" height="10.8" rx="2.2" fill="#3b82f6" stroke="#0f2f6b" stroke-width="1"/><rect x="3.2" y="3.2" width="5.6" height="5.6" rx="1.2" fill="#93c5fd"/></svg>'
+        : '<svg viewBox="0 0 12 12" aria-hidden="true"><rect x="1.6" y="1.6" width="8.8" height="8.8" rx="1.8" fill="#3b82f6" stroke="#0f2f6b" stroke-width="1"/><rect x="4.2" y="4.2" width="3.6" height="3.6" rx=".9" fill="#93c5fd"/></svg>';
     return `
       <article class="tower-stat tower-stat--${kind}" aria-label="${name} stats">
         <header class="tower-stat__head">
@@ -882,7 +882,7 @@ export class App {
             <span class="game-card__name" id="modal-title">${card.name}</span>
           </div>
           <div class="info-head">
-            <span class="type-pill"><i aria-hidden="true"></i>${CARD_TYPE_LABEL[card.type]}</span>
+            <span class="type-pill type-pill--${card.type}"><i aria-hidden="true"></i>${CARD_TYPE_LABEL[card.type]}</span>
           </div>
           <p class="info-desc">${card.description}</p>
           <dl class="stats-grid">

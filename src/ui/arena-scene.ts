@@ -52,8 +52,9 @@ const TEAM_PALETTES: Record<Team, TeamPalette> = {
   },
 };
 
-/** Both halves share one light blue field with a dark blue tile grid. */
-const FIELD = 0xbfe3f2;
+/** Both halves share a checkerboard of light blue and slightly darker blue tiles. */
+const FIELD_LIGHT = 0xd2ecf8;
+const FIELD_DARK = 0xb9def2;
 const GRID_LINE = 0x1d4e89;
 const ROAD = 0xeaf6fd;
 const ROAD_EDGE = 0x5b93c4;
@@ -303,30 +304,60 @@ export class ArenaScene extends Phaser.Scene {
     const H = ARENA.height;
     const tile = ARENA.tile;
 
-    // One light blue field on both halves, straight to the canvas edges.
-    g.fillStyle(FIELD, 1);
-    g.fillRect(0, 0, W, H);
+    // Checkerboard field of light blue and a slightly darker blue, one square
+    // per tile, so the grid has no visible 4 x 4 chunk pattern.
+    for (let row = 0; row < ARENA.rows; row += 1) {
+      for (let col = 0; col < ARENA.cols; col += 1) {
+        g.fillStyle((col + row) % 2 === 0 ? FIELD_LIGHT : FIELD_DARK, 1);
+        g.fillRect(col * tile, row * tile, tile, tile);
+      }
+    }
+
+    // A full 3.5 x 3.5 tile white plaza is painted under each side tower. The
+    // plaza stays painted after the tower falls, so the rubble sits on the path.
+    const plazaHalf = ARENA.sideRoadHalf;
+    for (const team of ['player', 'enemy'] as const) {
+      for (const lane of ['left', 'right'] as const) {
+        const pos = ARENA.towerPositions[team][lane];
+        g.fillStyle(ROAD_EDGE, 1);
+        g.fillRoundedRect(
+          pos.x - plazaHalf - 2,
+          pos.y - plazaHalf - 2,
+          plazaHalf * 2 + 4,
+          plazaHalf * 2 + 4,
+          8,
+        );
+        g.fillStyle(ROAD, 1);
+        g.fillRoundedRect(
+          pos.x - plazaHalf,
+          pos.y - plazaHalf,
+          plazaHalf * 2,
+          plazaHalf * 2,
+          6,
+        );
+      }
+    }
 
     // Visible white lane roads: they turn 90 degrees where the side tower
-    // center column meets the main tower center row, and make a 3.5 x 3.5 tile
-    // square under each side tower on both halves.
+    // center column meets the main tower center row and run straight through
+    // the plaza under each side tower.
     for (const lane of ['left', 'right'] as const) {
-      const route = laneRoutePath(lane, true, true);
+      const route = laneRoutePath(lane);
       this.drawRoad(
         g,
         route.map((point) => [point.x, point.y] as [number, number]),
       );
     }
 
-    // Dark blue tile grid across the whole field.
+    // Even dark blue tile grid across the whole field, with no chunk borders.
     for (let col = 0; col <= ARENA.cols; col += 1) {
       const x = col * tile;
-      g.lineStyle(col % 4 === 0 ? 2 : 1.2, GRID_LINE, col % 4 === 0 ? 0.42 : 0.24);
+      g.lineStyle(1.2, GRID_LINE, 0.22);
       g.lineBetween(x, 0, x, H);
     }
     for (let row = 0; row <= ARENA.rows; row += 1) {
       const y = row * tile;
-      g.lineStyle(row % 4 === 0 ? 2 : 1.2, GRID_LINE, row % 4 === 0 ? 0.42 : 0.24);
+      g.lineStyle(1.2, GRID_LINE, 0.22);
       g.lineBetween(0, y, W, y);
     }
   }
@@ -370,8 +401,8 @@ export class ArenaScene extends Phaser.Scene {
     g.lineBetween(0, riverTop, W, riverTop);
     g.lineBetween(0, riverBottom, W, riverBottom);
 
-    // Bridges: the only safe crossings. Each bridge is 1 tile wide and 2 tiles
-    // tall, so it spans exactly from the top bank to the bottom bank.
+    // Bridges: the only safe crossings. Each bridge is 1.5 tiles wide and 2
+    // tiles tall, so it spans exactly from the top bank to the bottom bank.
     for (const bridge of ARENA.bridges) {
       const x = bridge.x;
       const hw = ARENA.bridgeHalfWidth;
@@ -418,7 +449,7 @@ export class ArenaScene extends Phaser.Scene {
       }
     }
 
-    // Small rocks block the four corners of the grid.
+    // Small rocks block the four grid corners and four riverside corners.
     for (const rock of ARENA.cornerRocks) {
       this.drawCornerRock(g, rock.x, rock.y);
     }
@@ -560,18 +591,16 @@ export class ArenaScene extends Phaser.Scene {
     g.clear();
     const time = this.clock;
 
-    // Open deployment sides stay marked after an enemy side tower is destroyed.
-    // An open enemy side only reaches 4 tiles from the river.
+    // Open deployment sides stay marked after an enemy side tower is destroyed
+    // with an outline only, so the open zone never looks like river water. An
+    // open enemy side only reaches 4 tiles from the river.
     const openings = this.engine.deploymentOpenings('player');
     const zoneTop = ARENA.riverTop - ARENA.openDeployDepth;
     const zoneH = ARENA.openDeployDepth - ARENA.deployRiverPadding;
     const halfW = ARENA.width / 2;
-    const zonePulse = 0.5 + 0.5 * Math.sin(time * 3.2);
     for (const side of ['left', 'right'] as const) {
       if (!openings[side]) continue;
       const x0 = side === 'left' ? 0 : halfW;
-      g.fillStyle(TEAM_PALETTES.player.primary, 0.08 + zonePulse * 0.03);
-      g.fillRect(x0, zoneTop, halfW, zoneH);
       g.lineStyle(3, TEAM_PALETTES.player.primary, 0.7);
       g.strokeRect(x0 + 1.5, zoneTop + 1.5, halfW - 3, zoneH - 3);
     }
@@ -670,16 +699,19 @@ export class ArenaScene extends Phaser.Scene {
     const H = ARENA.height;
     const b = ARENA.bounds;
 
-    // Legal tiles glow in blue. No color is drawn on locked areas by default.
-    for (let row = 0; row < ARENA.rows; row += 1) {
-      for (let col = 0; col < ARENA.cols; col += 1) {
-        const cx = (col + 0.5) * tile;
-        const cy = (row + 0.5) * tile;
-        const inBounds = cx >= b.left && cx <= b.right && cy >= b.top && cy <= b.bottom;
-        if (!inBounds) continue;
-        if (this.engine.canPlaceCard(card, 'player', cx, cy)) {
-          g.fillStyle(TEAM_PALETTES.player.primary, 0.08 + pulse * 0.03);
-          g.fillRect(col * tile, row * tile, tile, tile);
+    // Legal tiles for units and buildings are darkened, so the placeable area
+    // stands out. Spells go everywhere, so they get no darkened legal area.
+    if (!spell) {
+      for (let row = 0; row < ARENA.rows; row += 1) {
+        for (let col = 0; col < ARENA.cols; col += 1) {
+          const cx = (col + 0.5) * tile;
+          const cy = (row + 0.5) * tile;
+          const inBounds = cx >= b.left && cx <= b.right && cy >= b.top && cy <= b.bottom;
+          if (!inBounds) continue;
+          if (this.engine.canPlaceCard(card, 'player', cx, cy)) {
+            g.fillStyle(0x0b2a45, 0.24 + pulse * 0.05);
+            g.fillRect(col * tile, row * tile, tile, tile);
+          }
         }
       }
     }
@@ -907,12 +939,14 @@ export class ArenaScene extends Phaser.Scene {
     const p = TEAM_PALETTES[tower.team];
     const isMain = tower.slot === 'main';
 
-    g.fillStyle(0x020607, 0.48);
-    g.fillEllipse(x, y + r * 0.62, r * 2.4, r * 0.86);
+    // A side tower's rubble stays inside its 3.5 x 3.5 tile path plaza, with a
+    // soft shadow so the white path around it keeps its color.
+    g.fillStyle(0x020607, isMain ? 0.42 : 0.24);
+    g.fillEllipse(x, y + r * 0.45, isMain ? r * 2.2 : r * 1.55, isMain ? r * 0.8 : r * 0.52);
     g.fillStyle(0x172124, 1);
-    g.fillEllipse(x, y + r * 0.45, r * 1.6, r * 0.62);
+    g.fillEllipse(x, y + r * 0.35, isMain ? r * 1.5 : r * 1.2, isMain ? r * 0.58 : r * 0.46);
     g.lineStyle(1.5, 0x2e3e42, 0.9);
-    g.strokeEllipse(x, y + r * 0.45, r * 1.6, r * 0.62);
+    g.strokeEllipse(x, y + r * 0.35, isMain ? r * 1.5 : r * 1.2, isMain ? r * 0.58 : r * 0.46);
 
     const chunks: Array<[number, number, number, number, number]> = isMain
       ? [

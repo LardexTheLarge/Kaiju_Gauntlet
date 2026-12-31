@@ -109,7 +109,7 @@ export function isInWaterOffBridge(x: number, y: number, clearance = 0): boolean
   return !ARENA.bridges.some((bridge) => Math.abs(x - bridge.x) <= ARENA.bridgeHalfWidth - clearance);
 }
 
-/** True when a point is inside one of the four corner rocks (plus an optional pad). */
+/** True when a point is inside one of the eight rocks (plus an optional pad). */
 export function insideCornerRock(x: number, y: number, pad = 0): boolean {
   return ARENA.cornerRocks.some(
     (rock) => distanceToSquare(x, y, rock.x, rock.y, ARENA.cornerRockHalf + pad) < 1,
@@ -145,66 +145,26 @@ export type LaneSide = 'left' | 'right';
  * Forward lane route in pixels from the player main tower to the enemy main
  * tower. The road is the white path that links the bridges to the main tower.
  * It turns 90 degrees where the side tower center column meets the main tower
- * center row, and makes a 3.5 x 3.5 tile square under each side tower. A
- * destroyed side tower removes its square, so the road can cut straight
- * through the fallen tower's spot.
+ * center row and runs straight through the 3.5 x 3.5 tile plaza painted under
+ * each side tower.
  */
-export function laneRoutePath(
-  lane: LaneSide,
-  ownTowerAlive: boolean,
-  enemyTowerAlive: boolean,
-): Point[] {
-  const squareHalf = ARENA.sideRoadHalf;
+export function laneRoutePath(lane: LaneSide): Point[] {
   const laneX = lane === 'left' ? ARENA.bridges[0].x : ARENA.bridges[1].x;
   const mainHalf = TOWERS.main.radius;
-  const outerX = lane === 'left' ? laneX - squareHalf : laneX + squareHalf;
-  const innerX = lane === 'left' ? laneX + squareHalf : laneX - squareHalf;
   const playerMain = ARENA.towerPositions.player.main;
   const enemyMain = ARENA.towerPositions.enemy.main;
-  const playerSide = ARENA.towerPositions.player[lane];
-  const enemySide = ARENA.towerPositions.enemy[lane];
   const mainEdge = (mainX: number) => (lane === 'left' ? mainX - mainHalf : mainX + mainHalf);
   const playerBankY = ARENA.riverBottom + ARENA.bankInset;
   const enemyBankY = ARENA.riverTop - ARENA.bankInset;
 
-  const points: Point[] = [];
-  const add = (x: number, y: number): void => {
-    points.push({ x, y });
-  };
-
-  // A 3.5 x 3.5 tile square centered under a side tower: the road runs all
-  // the way around the tower center, then continues straight up the lane.
-  const addSquare = (towerY: number): void => {
-    add(laneX, towerY + squareHalf);
-    add(innerX, towerY + squareHalf);
-    add(innerX, towerY - squareHalf);
-    add(outerX, towerY - squareHalf);
-    add(outerX, towerY + squareHalf);
-    add(laneX, towerY + squareHalf);
-    add(laneX, towerY - squareHalf);
-  };
-
-  // Leave the player main tower at its side edge, on the main tower center row.
-  add(mainEdge(playerMain.x), playerMain.y);
-  add(laneX, playerMain.y);
-  if (ownTowerAlive) {
-    addSquare(playerSide.y);
-  } else {
-    // Shortcut: straight through the fallen tower's spot.
-    add(laneX, playerSide.y - squareHalf);
-  }
-  add(laneX, playerBankY);
-  add(laneX, enemyBankY);
-  if (enemyTowerAlive) {
-    addSquare(enemySide.y);
-  } else {
-    // Shortcut: straight through the fallen tower's spot.
-    add(laneX, enemySide.y - squareHalf);
-  }
-  // Final 90 degree turn on the enemy main tower center row.
-  add(laneX, enemyMain.y);
-  add(mainEdge(enemyMain.x), enemyMain.y);
-  return points;
+  return [
+    { x: mainEdge(playerMain.x), y: playerMain.y },
+    { x: laneX, y: playerMain.y },
+    { x: laneX, y: playerBankY },
+    { x: laneX, y: enemyBankY },
+    { x: laneX, y: enemyMain.y },
+    { x: mainEdge(enemyMain.x), y: enemyMain.y },
+  ];
 }
 
 /** Distance from a point to the edge of an axis-aligned square body; 0 inside. */
