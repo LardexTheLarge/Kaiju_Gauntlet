@@ -1,5 +1,5 @@
 import { ARENA, TOWERS, type Team } from '../game/data';
-import { SIDE_RING_HALF, SIDE_RING_WIDTH, laneRoutePath } from '../game/pathing';
+import { laneRoutePath } from '../game/pathing';
 
 interface MapTowerPalette {
   deep: string;
@@ -62,41 +62,25 @@ function mapTower(cx: number, cy: number, half: number, team: Team, isMain: bool
   `;
 }
 
-/** Raised 0.5 tile wide wooden ring path that wraps completely around a side tower. */
-function mapRing(cx: number, cy: number): string {
-  const half = SIDE_RING_HALF;
-  const w = SIDE_RING_WIDTH;
-  const curb = 1.6;
-  const outer = half + w / 2 + curb;
-  const inner = half - w / 2 - curb;
-  const ring = (o: number, i: number): string =>
-    `M${cx - o} ${cy - o} H${cx + o} V${cy + o} H${cx - o} Z ` +
-    `M${cx - i} ${cy - i} V${cy + i} H${cx + i} V${cy - i} Z`;
-  const seams: string[] = [];
-  const bevel = w / 2 - 3;
-  for (let t = -half + 12; t <= half - 8; t += 16) {
-    seams.push(`M${cx + t} ${cy - half - bevel} V${cy - half + bevel}`);
-    seams.push(`M${cx + t} ${cy + half - bevel} V${cy + half + bevel}`);
-    seams.push(`M${cx - half - bevel} ${cy + t} H${cx - half + bevel}`);
-    seams.push(`M${cx + half - bevel} ${cy + t} H${cx + half + bevel}`);
-  }
+/** Small rock that blocks one grid corner on the menu map. */
+function mapRock(cx: number, cy: number): string {
+  const r = ARENA.cornerRockHalf;
   return `
     <g>
-      <path d="${ring(outer, inner)}" fill="#0b2a45" opacity=".28" fill-rule="evenodd" transform="translate(2.5 4)"/>
-      <path d="${ring(outer, inner)}" fill="#2f1d12" opacity=".95" fill-rule="evenodd"/>
-      <path d="${ring(half + w / 2, half - w / 2)}" fill="#5b3f2c" fill-rule="evenodd"/>
-      <path d="${ring(half + w / 2 - 1.6, half - w / 2 + 1.6)}" fill="#8a6244" fill-rule="evenodd"/>
-      <path d="${seams.join(' ')}" fill="none" stroke="#3a2417" stroke-opacity=".45" stroke-width="1"/>
+      <ellipse cx="${cx + 2}" cy="${cy + r * 0.62}" rx="${r * 1.05}" ry="${r * 0.38}" fill="#0b2a45" opacity=".3"/>
+      <polygon points="${cx - r},${cy + r * 0.2} ${cx - r * 0.72},${cy - r * 0.62} ${cx - r * 0.05},${cy - r} ${cx + r * 0.7},${cy - r * 0.55} ${cx + r},${cy + r * 0.18} ${cx + r * 0.5},${cy + r * 0.74} ${cx - r * 0.45},${cy + r * 0.72}" fill="#6b7c85" stroke="#2c3a42" stroke-width="1.2"/>
+      <polygon points="${cx - r * 0.72},${cy - r * 0.62} ${cx - r * 0.05},${cy - r} ${cx + r * 0.7},${cy - r * 0.55} ${cx + r * 0.1},${cy - r * 0.12} ${cx - r * 0.5},${cy - r * 0.08}" fill="#9fb0b8"/>
+      <polygon points="${cx + r * 0.1},${cy - r * 0.12} ${cx + r * 0.7},${cy - r * 0.55} ${cx + r},${cy + r * 0.18} ${cx + r * 0.5},${cy + r * 0.74} ${cx + r * 0.08},${cy + r * 0.38}" fill="#4b5a63"/>
     </g>`;
 }
 
 /**
  * Arena preview on the battle menu. It uses the same geometry and colors as
  * the in-game arena: 18 x 32 tile grid, light blue field with dark blue grid
- * lines, river rows 15-16, two bridges at columns 3.5 and 14.5, 3 x 3 side
- * towers on the bridges 6 tiles from the river, 4 x 4 main towers 1 tile from
- * the top and bottom edges, and the 90 degree lane roads with the raised
- * 0.5 tile wooden ring paths that wrap completely around the side towers.
+ * lines, river rows 15-16, two 1 tile wide bridges at columns 3.5 and 14.5,
+ * 3 x 3 side towers 6 tiles from the river, 4 x 4 main towers 1 tile from the
+ * top and bottom edges, four corner rocks, and the white 90 degree lane roads
+ * with a 3.5 x 3.5 tile square under each side tower.
  */
 export function arenaMapSvg(): string {
   const W = ARENA.width;
@@ -133,39 +117,41 @@ export function arenaMapSvg(): string {
   }
 
   // Bridges: the only safe crossings, centered on columns 3.5 and 14.5.
+  // Each bridge is 1 tile wide and 2 tiles tall, so it spans the river exactly.
   const bridges = ARENA.bridges
     .map((bridge) => {
       const hw = ARENA.bridgeHalfWidth;
       const x = bridge.x;
-      const top = riverTop - 8;
-      const height = riverBottom - riverTop + 16;
+      const top = riverTop;
+      const height = riverBottom - riverTop;
       return `
         <g>
-          <rect x="${x - hw}" y="${top}" width="${hw * 2}" height="${height}" rx="8" fill="#5b3f2c" stroke="#2f1d12" stroke-width="2"/>
-          <rect x="${x - hw + 5}" y="${top + 3}" width="${hw * 2 - 10}" height="${height - 6}" rx="6" fill="#8a6244"/>
-          ${Array.from({ length: 9 }, (_, i) => {
-            const y = top + 13 + i * 9;
-            return `<line x1="${x - hw + 8}" y1="${y}" x2="${x + hw - 8}" y2="${y}" stroke="#3a2417" stroke-opacity=".5" stroke-width="1.4"/>`;
+          <rect x="${x - hw}" y="${top + 3}" width="${hw * 2}" height="${height}" rx="5" fill="#0b2a45" opacity=".3"/>
+          <rect x="${x - hw}" y="${top}" width="${hw * 2}" height="${height}" rx="5" fill="#5b3f2c" stroke="#2f1d12" stroke-width="2"/>
+          <rect x="${x - hw + 3}" y="${top + 2}" width="${hw * 2 - 6}" height="${height - 4}" rx="3" fill="#8a6244"/>
+          ${Array.from({ length: 7 }, (_, i) => {
+            const y = top + 8 + i * 8;
+            return `<line x1="${x - hw + 4}" y1="${y}" x2="${x + hw - 4}" y2="${y}" stroke="#3a2417" stroke-opacity=".5" stroke-width="1.2"/>`;
           }).join('')}
-          <rect x="${x - hw + 1}" y="${top + 3}" width="6" height="${height - 6}" rx="3" fill="#3a2417"/>
-          <rect x="${x + hw - 7}" y="${top + 3}" width="6" height="${height - 6}" rx="3" fill="#3a2417"/>
+          <rect x="${x - hw}" y="${top + 1}" width="3" height="${height - 2}" rx="1.5" fill="#3a2417"/>
+          <rect x="${x + hw - 3}" y="${top + 1}" width="3" height="${height - 2}" rx="1.5" fill="#3a2417"/>
         </g>`;
     })
     .join('');
 
+  // Small rocks block the four corners of the grid.
+  const rocks = ARENA.cornerRocks.map((rock) => mapRock(rock.x, rock.y)).join('');
+
   // Towers: side towers are 3 x 3, main towers are 4 x 4, 1 tile from the edge.
-  // Each side tower stands inside a raised wooden ring path.
+  // Each side tower stands over a 3.5 x 3.5 tile square of the white lane road.
   const sideHalf = TOWERS.side.radius;
   const mainHalf = TOWERS.main.radius;
-  const rings: string[] = [];
   const towers: string[] = [];
   for (const team of ['enemy', 'player'] as Team[]) {
     const tp = ARENA.towerPositions[team];
-    towers.push(mapTower(tp.main.x, tp.main.y, mainHalf, team, true));
     towers.push(mapTower(tp.left.x, tp.left.y, sideHalf, team, false));
     towers.push(mapTower(tp.right.x, tp.right.y, sideHalf, team, false));
-    rings.push(mapRing(tp.left.x, tp.left.y));
-    rings.push(mapRing(tp.right.x, tp.right.y));
+    towers.push(mapTower(tp.main.x, tp.main.y, mainHalf, team, true));
   }
 
   // River banks and slow waves.
@@ -179,7 +165,7 @@ export function arenaMapSvg(): string {
   };
 
   return `
-  <svg class="arena-map" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Arena map: light blue field with a dark blue 18 by 32 tile grid. Your blue towers are at the bottom and Vex's red towers are at the top. Each side has one 4 by 4 main tower and two 3 by 3 side towers on the lanes. A river crosses the middle with two bridges at the left and right lanes. Each side tower sits inside a raised wooden ring path, and a road runs from each main tower past the side tower to the bridge and on to the other side.">
+  <svg class="arena-map" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Arena map: light blue field with a dark blue 18 by 32 tile grid. Your blue towers are at the bottom and Vex's red towers are at the top. Each side has one 4 by 4 main tower and two 3 by 3 side towers on the lanes. A river crosses the middle with two bridges at the left and right lanes. Small rocks block the four corners. A white road runs from each main tower to a 3.5 by 3.5 tile square under each side tower and on to the bridge and the other side.">
     <rect width="${W}" height="${H}" fill="${FIELD}"/>
     <g>${roads.join('')}</g>
     <g>${gridParts.join('')}</g>
@@ -193,7 +179,7 @@ export function arenaMapSvg(): string {
     <line x1="0" y1="${riverTop}" x2="${W}" y2="${riverTop}" stroke="#0b2a45" stroke-width="1.6"/>
     <line x1="0" y1="${riverBottom}" x2="${W}" y2="${riverBottom}" stroke="#0b2a45" stroke-width="1.6"/>
     ${bridges}
-    ${rings.join('')}
+    ${rocks}
     ${towers.join('')}
   </svg>
   `;

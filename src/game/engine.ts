@@ -21,6 +21,7 @@ import {
   clamp,
   distance,
   distanceToSquare,
+  insideCornerRock,
   isInWaterOffBridge,
   nextWaypoint,
   segmentHitsSquare,
@@ -59,8 +60,8 @@ export interface UnitEntity {
   lane: 'left' | 'right';
   buildingOnly: boolean;
   isBuilding: boolean;
-  /** Target range in pixels: a building pulls enemy units inside this range; 0 for units. */
-  targetRange: number;
+  /** Distraction range in pixels: a building pulls closer enemy units in range; 0 for units. */
+  distractionRange: number;
   lifetime: number | null;
   maxLifetime: number | null;
   targetId: string | null;
@@ -495,8 +496,9 @@ export class MatchEngine {
   /**
    * True when a card may be placed at (x, y) for a team: the normal half and
    * open-side rule, then the card's tile must not overlap a standing tower
-   * footprint or a standing building. Tiles that touch a tower footprint
-   * (1 tile away from the tower) are legal; the body is pushed clear on spawn.
+   * footprint, a corner rock or a standing building. This applies to both
+   * teams. Tiles that touch a tower footprint (1 tile away from the tower) are
+   * legal; the body is pushed clear on spawn.
    */
   canPlaceCard(card: CardDefinition, team: Team, x: number, y: number): boolean {
     if (!canPlaceCardAt(card, team, x, y, this.deploymentOpenings(team))) return false;
@@ -506,6 +508,9 @@ export class MatchEngine {
     for (const tower of this.towers) {
       if (tower.health <= 0) continue;
       if (distanceToSquare(x, y, tower.x, tower.y, tower.radius) < tileHalf - 0.01) return false;
+    }
+    for (const rock of ARENA.cornerRocks) {
+      if (distanceToSquare(x, y, rock.x, rock.y, tileHalf) < tileHalf - 0.01) return false;
     }
     for (const unit of this.units) {
       if (!unit.isBuilding || unit.health <= 0) continue;
@@ -548,7 +553,7 @@ export class MatchEngine {
       lane: x < ARENA.width / 2 ? 'left' : 'right',
       buildingOnly: cfg.targets === 'buildingsAndTowers',
       isBuilding: false,
-      targetRange: 0,
+      distractionRange: 0,
       lifetime: null,
       maxLifetime: null,
       targetId: null,
@@ -597,7 +602,7 @@ export class MatchEngine {
       lane: x < ARENA.width / 2 ? 'left' : 'right',
       buildingOnly: true,
       isBuilding: true,
-      targetRange: cfg.targetRange,
+      distractionRange: cfg.distractionRange,
       lifetime: cfg.lifetime,
       maxLifetime: cfg.lifetime,
       targetId: null,
@@ -779,9 +784,50 @@ export class MatchEngine {
     if (this.phase === 'ended') return;
 
     if (spell.kind === 'rift' && spell.spawnCardId) {
-      const spawn = toPlayableGround(spell.x, spell.y, 10);
+      const spawn = this.groundSpawnPoint(spell.spawnCardId, spell.x, spell.y);
       this.spawnUnit(spell.team, spell.spawnCardId, spawn.x, spawn.y);
     }
+  }
+
+  /**
+   * Nearest free ground point for a unit spawned by a spell: not in water off
+   * a bridge, not inside a standing tower, building or corner rock, and inside
+   * the arena. So a Rift Toss cast onto a tower never drops a unit in it.
+   */
+  private groundSpawnPoint(cardId: CardId, x: number, y: number): Point {
+    const radius = getCard(cardId).unit?.radius ?? 0;
+    const b = ARENA.bounds;
+    const blocked = (px: number, py: number): boolean => {
+      if (px < b.left + radius || px > b.right - radius) return true;
+      if (py < b.top + radius || py > b.bottom - radius) return true;
+      if (isInWaterOffBridge(px, py)) return true;
+      if (insideCornerRock(px, py, radius)) return true;
+      for (const tower of this.towers) {
+        if (tower.health <= 0) continue;
+        if (distanceToSquare(px, py, tower.x, tower.y, tower.radius) < radius) return true;
+      }
+      for (const unit of this.units) {
+        if (!unit.isBuilding || unit.health <= 0) continue;
+        if (distance(px, py, unit.x, unit.y) < radius + unit.radius) return true;
+      }
+      return false;
+    };
+    const start = toPlayableGround(x, y, 10);
+    if (!blocked(start.x, start.y)) return start;
+    let best = start;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (let dy = -6; dy <= 6; dy += 1) {
+      for (let dx = -6; dx <= 6; dx += 1) {
+        const candidate = toPlayableGround(x + dx * ARENA.tile, y + dy * ARENA.tile, 10);
+        if (blocked(candidate.x, candidate.y)) continue;
+        const d = distance(candidate.x, candidate.y, x, y);
+        if (d < bestDist) {
+          bestDist = d;
+          best = candidate;
+        }
+      }
+    }
+    return best;
   }
 
   private updateHealZones(h: number): void {
@@ -839,25 +885,28 @@ export class MatchEngine {
       // Keep the first target the unit saw until it dies or leaves sight range.
       let target = this.resolveTarget(unit.targetId);
       if (target && !this.targetStillInSight(unit, target)) target = null;
-      // A Decoy Totem inside its target range changes the unit's target,
-      // even when the unit already locked onto something else. Otherwise an
-      // enemy unit right next to this unit pulls it off any other target.
-      const pull = this.totemInRange(unit);
-      if (pull) {
-        if (!target || target.refId !== `u:${pull.id}`) {
-          target = this.unitTarget(pull);
-          unit.targetId = target.refId;
-        }
-      } else {
-        const close = this.closeEnemyUnit(unit);
-        if (close && (!target || target.refId !== `u:${close.id}`)) {
-          target = this.unitTarget(close);
-          unit.targetId = target.refId;
-        }
-      }
       if (!target) {
+        // No target yet: chooseTarget already lets a Decoy Totem win only when
+        // it is closer than the first unit or tower the unit sees.
         target = this.chooseTarget(unit);
         unit.targetId = target ? target.refId : null;
+      } else {
+        // A locked unit switches to a Decoy Totem only when the totem is closer
+        // to it than its current target. Otherwise an enemy unit right next to
+        // this unit pulls it off any other target.
+        const pull = this.totemInRange(unit);
+        if (pull && this.totemBeatsTarget(unit, pull, target)) {
+          if (target.refId !== `u:${pull.id}`) {
+            target = this.unitTarget(pull);
+            unit.targetId = target.refId;
+          }
+        } else {
+          const close = this.closeEnemyUnit(unit);
+          if (close && target.refId !== `u:${close.id}`) {
+            target = this.unitTarget(close);
+            unit.targetId = target.refId;
+          }
+        }
       }
       if (!target) {
         // Nothing in sight: head for the next tower. The lane road is only a
@@ -965,6 +1014,7 @@ export class MatchEngine {
   private isWalkablePoint(x: number, y: number): boolean {
     const b = ARENA.bounds;
     if (x < b.left || x > b.right || y < b.top || y > b.bottom) return false;
+    if (insideCornerRock(x, y, ARENA.tile * 0.15)) return false;
     return !isInWaterOffBridge(x, y);
   }
 
@@ -1212,6 +1262,9 @@ export class MatchEngine {
           if (tower.health <= 0) continue;
           this.pushOutOfSquare(body, tower.x, tower.y, tower.radius);
         }
+        for (const rock of ARENA.cornerRocks) {
+          this.pushOutOfSquare(body, rock.x, rock.y, ARENA.cornerRockHalf);
+        }
         this.keepOnGround(body);
       }
     }
@@ -1221,8 +1274,9 @@ export class MatchEngine {
   private targetStillInSight(unit: UnitEntity, target: ResolvedTarget): boolean {
     if (target.kind === 'tower') return true;
     const other = target.entity as UnitEntity;
-    // A Decoy Totem holds a unit until the unit leaves the totem's target range.
-    const reach = other.kind === 'totem' ? Math.max(unit.aggroRange, other.targetRange) : unit.aggroRange;
+    // A Decoy Totem holds a unit until the unit leaves the totem's distraction range.
+    const reach =
+      other.kind === 'totem' ? Math.max(unit.aggroRange, other.distractionRange) : unit.aggroRange;
     return distance(unit.x, unit.y, target.x, target.y) <= reach;
   }
 
@@ -1299,7 +1353,7 @@ export class MatchEngine {
     return null;
   }
 
-  /** Nearest enemy Decoy Totem whose target range covers this unit, or null. */
+  /** Nearest enemy Decoy Totem whose distraction range covers this unit, or null. */
   private totemInRange(unit: UnitEntity): UnitEntity | null {
     const enemyTeam = otherTeam(unit.team);
     let best: UnitEntity | null = null;
@@ -1309,13 +1363,34 @@ export class MatchEngine {
         continue;
       }
       const d = distance(unit.x, unit.y, candidate.x, candidate.y);
-      if (d > candidate.targetRange) continue;
+      if (d > candidate.distractionRange) continue;
       if (d < bestDistance) {
         best = candidate;
         bestDistance = d;
       }
     }
     return best;
+  }
+
+  /**
+   * True when a Decoy Totem should pull the unit: always when the unit has no
+   * target or already targets the totem, and otherwise only when the totem is
+   * closer to the unit (edge to edge) than the unit's current target. So a
+   * unit next to a tower does not walk away to a farther totem.
+   */
+  private totemBeatsTarget(
+    unit: UnitEntity,
+    totem: UnitEntity,
+    target: ResolvedTarget | null,
+  ): boolean {
+    if (!target) return true;
+    if (target.refId === `u:${totem.id}`) return true;
+    const totemGap = distance(unit.x, unit.y, totem.x, totem.y) - totem.radius - unit.radius;
+    const targetGap =
+      target.kind === 'tower'
+        ? distanceToSquare(unit.x, unit.y, target.x, target.y, target.radius) - unit.radius
+        : distance(unit.x, unit.y, target.x, target.y) - target.radius - unit.radius;
+    return totemGap < targetGap;
   }
 
   /** Picks the first thing this unit sees inside its sight range (5.5 tiles from its center). */
@@ -1330,11 +1405,6 @@ export class MatchEngine {
 
     let bestUnit: UnitEntity | null = null;
     let bestUnitDistance = Number.POSITIVE_INFINITY;
-    // A Decoy Totem pulls any enemy unit onto itself from its target range,
-    // even when that range reaches past the unit's sight range.
-    const bestTotem = this.totemInRange(unit);
-    if (bestTotem) return this.unitTarget(bestTotem);
-
     for (const candidate of enemies) {
       if (candidate.kind === 'totem') continue;
       if (unit.buildingOnly) continue; // Brutes only see buildings.
@@ -1345,22 +1415,40 @@ export class MatchEngine {
         bestUnitDistance = d;
       }
     }
-    if (bestUnit) return this.unitTarget(bestUnit);
 
     // No unit in sight: a tower is seen only inside sight range, and the lane
     // tower wins when both are in sight so units do not drift across lanes.
     let bestTower: TowerEntity | null = null;
-    let bestTowerDistance = Number.POSITIVE_INFINITY;
-    for (const tower of towers) {
-      const d = distance(unit.x, unit.y, tower.x, tower.y);
-      if (d > unit.aggroRange) continue;
-      if (tower.slot === unit.lane) return this.towerTarget(tower);
-      if (d < bestTowerDistance) {
-        bestTower = tower;
-        bestTowerDistance = d;
+    if (!bestUnit) {
+      let bestTowerDistance = Number.POSITIVE_INFINITY;
+      for (const tower of towers) {
+        const d = distance(unit.x, unit.y, tower.x, tower.y);
+        if (d > unit.aggroRange) continue;
+        if (tower.slot === unit.lane) {
+          bestTower = tower;
+          break;
+        }
+        if (d < bestTowerDistance) {
+          bestTower = tower;
+          bestTowerDistance = d;
+        }
       }
     }
-    return bestTower ? this.towerTarget(bestTower) : null;
+
+    const seen = bestUnit
+      ? this.unitTarget(bestUnit)
+      : bestTower
+        ? this.towerTarget(bestTower)
+        : null;
+
+    // A Decoy Totem pulls any enemy unit onto itself from its distraction
+    // range, even past the unit's sight range, but only when the totem is
+    // closer than the first target the unit would pick otherwise.
+    const bestTotem = this.totemInRange(unit);
+    if (bestTotem && this.totemBeatsTarget(unit, bestTotem, seen)) {
+      return this.unitTarget(bestTotem);
+    }
+    return seen;
   }
 
   private unitTarget(unit: UnitEntity): ResolvedTarget {

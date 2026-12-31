@@ -136,7 +136,8 @@ Card types:
 
 - **Unit card:** puts a fighter on the field.
 - **Offensive card:** a spell. It does damage at a chosen spot, or drops a unit there.
-- **Support card:** a spell or building that helps friendly units or distracts enemies.
+- **Support card:** a spell that helps friendly units.
+- **Building card:** a card that places a building on the field. Every future building card uses this type.
 
 | # | Card | Type | Color | Cost | What it does |
 | --- | --- | --- | --- | --- | --- |
@@ -147,19 +148,21 @@ Card types:
 | 5 | Meteor Call | Offensive | Red `#D92D3A` | 4 | A meteor falls on a chosen spot after a short delay. Big damage in a small circle. Deals less damage to towers. |
 | 6 | Rift Toss | Offensive | Deep red `#B4234F` | 3 | Opens a rift on a chosen spot. Small damage in a small circle, and drops one Ember Hatchling there. |
 | 7 | Mending Spring | Support | Green `#2FBF71` | 3 | Places a healing circle on a chosen spot for a few seconds. Friendly units inside get health back each second. Does not heal towers. |
-| 8 | Decoy Totem | Support | Lime green `#A3E635` | 3 | Places a building on your half. It does not attack. It pulls enemy units in its 6 tile target range onto itself. Medium health, expires after 15 seconds. |
+| 8 | Decoy Totem | Building | Lime green `#A3E635` | 3 | Places a building on your half. It does not attack. It pulls enemy units in its 6 tile distraction range onto itself when the totem is closer than their current target. Medium health, expires after 15 seconds. |
 
-Color rule: offense cards use shades of red, support cards use shades of green, and unit
+Color rule: offense cards use shades of red, support and building cards use shades of green, and unit
 cards use the other colors. Every card also stores its own text color (`ink`) for contrast.
 Cards show their built-in art across the card face, with only their name and cost on top,
 in the deck builder, the battle hand and the hand drag ghost.
 
-Rules for the support cards:
+Rules for the support and building cards:
 
-- **Decoy Totem** draws enemy attention. It has a **target range** stat of 6 tiles. Any
-  enemy unit inside that range switches to the totem, even past its own 5.5 tile sight
-  range; this includes units that attack **towers and buildings only** (like Shellback
-  Brute).
+- **Decoy Totem** is a **Building** card. It draws enemy attention and has a **distraction
+  range** stat of 6 tiles. An enemy unit inside that range switches to the totem even past
+  its own 5.5 tile sight range, but only when the totem is closer to the unit than the
+  unit's current target (or the first target it would pick). This includes units that
+  attack **towers and buildings only** (like Shellback Brute): a brute less than a tile
+  from a tower keeps hitting the tower when the totem is 5 tiles away.
 - **Mending Spring** heals only friendly units, not towers. It does not stack on itself.
 
 Rules for spells:
@@ -175,12 +178,14 @@ drawing or UI code:
   rows** (the same tile count as Clash Royale), drawn as arena pixels with `TILE = 32`
   (576 × 1024). All ranges, radii, speeds and tower distances are defined in tiles in
   `src/game/data.ts`, and stat lines show them in tiles. Both halves use the same light
-  blue field with dark blue grid lines, with no frame or rounded canvas edge. Pale lane
-  roads run in straight horizontal and vertical runs with **90 degree turns** where the
-  side tower center column meets the main tower center row. A raised wooden ring path,
-  **0.5 tile wide** and built above the clear land (drop shadow, curb and plank bevel),
-  wraps **completely around all four sides** of each side tower, centered 0.5 tile off
-  the tower edge. River: rows 15–16. Bridges: columns 3.5 and 14.5 (far apart). Side
+  blue field with dark blue grid lines, with no frame or rounded canvas edge. The white
+  lane roads (the same path that links the bridges to the main tower) run in straight
+  horizontal and vertical runs with **90 degree turns** where the side tower center
+  column meets the main tower center row, and make a **3.5 × 3.5 tile square centered
+  under each side tower**. There is no separate brown or wooden path. River: rows 15–16
+  (**2 tiles tall**). Bridges: columns 3.5 and 14.5 (far apart), each **2 tiles tall and
+  1 tile wide**, spanning the river exactly. The four grid corners (one tile each) hold a
+  small rock and are blocked for units and buildings. Side
   towers are **3 × 3 tiles**, line up with the bridges at columns 3.5 and 14.5 and stay
   **2 tiles from the left and right edges** (columns 2–4 and 13–15); they sit on rows
   6–8 (enemy) and 23–25 (player): **6 tiles clear of the river** so their 5.5 tile range
@@ -188,11 +193,13 @@ drawing or UI code:
   tiles** on column 9, rows 1–4 (enemy) and 27–30 (player), **1 tile from the top and
   bottom edges**. Player towers are blue, enemy towers are red.
   Tower text labels and the shielded label are gone. Tower health bars match the tower
-  width: the side tower bar sits on the tower's bottom edge, the player's main tower bar
-  sits on its bottom edge and the enemy's main tower bar sits on its top edge; the bar
-  number overlaps the bar's bottom edge. The main tower shows its health only after one
-  side tower is destroyed. Placement snaps to the center of the tile under the cursor,
-  and the legal tiles light up while a card is selected. The canvas is the same width as
+  width: the player's towers (side and main) sit on the tower's bottom edge, and the
+  enemy's towers (side and main) sit on the tower's top edge as seen from the player's
+  side; the bar number overlaps the bar's bottom edge. The main tower shows its health
+  only after one side tower is destroyed. Placement snaps to the center of the tile under
+  the cursor, and the legal tiles light up while a card is selected. Unplaceable tiles
+  turn transparent red only while the pointer is over a tile where the card cannot go, and
+  the river keeps its normal water color; locked areas have no color otherwise. The canvas is the same width as
   the hand and Energy bar, and the timer is large and has no background box.
 - **Pacing (updated December 2026):** unit names, spell names, health and damage stay the
   same, but movement, attack speed and tower attack speed are much slower. Energy gain is
@@ -221,35 +228,41 @@ drawing or UI code:
   delay. Rift Toss 130 damage, 2 tile radius, 50% damage to towers, 0.8 s delay, and spawns
   one Ember Hatchling on the ground. Both show a telegraph on the target spot first and can
   be placed anywhere in the arena.
-- **Decoy Totem:** 720 health, 15 s lifetime, **6 tile target range** (the range in which
-  it pulls enemy units onto itself), cannot attack. Must be placed on the caster's half
-  of the arena unless an enemy side is open.
+- **Decoy Totem:** a **Building** card. 720 health, 15 s lifetime, **6 tile distraction
+  range** (the range in which it pulls enemy units onto itself when the totem is closer
+  than their current target), cannot attack. Must be placed on the caster's half of the
+  arena unless an enemy side is open.
 - **Support spell:** Mending Spring heals 85 health per second for 6 s in a 3 tile circle.
   It heals friendly units only, does not heal towers, does not stack, and can be placed
   anywhere in the arena.
 - **Placement and lanes:** units and buildings must be placed on the caster's half, or on
   the opponent's half on a side whose side tower is destroyed (both sides when both side
-  towers are destroyed). Units and buildings cannot be placed on water or on a bridge.
-  There are only two bridges, one on the left and one on the right; units cross the river
-  only at those bridges. A unit keeps to the lane it was placed on and only moves to the
-  other lane when its target is there (an enemy unit inside its sight range, or a
-  building a building-only unit targets). A unit locks onto the first thing it sees
-  inside its sight range and keeps that target until the target dies, leaves sight
-  range, or (for the main tower) is no longer attackable. An enemy unit that is right
-  next to a unit (body gap of 0.75 tile or less) always pulls that unit's target onto
-  itself, even when the unit is locked on a tower or a farther unit; Decoy Totem still
-  wins over this. The lane road is only a suggestion: a unit with nothing in sight heads
-  straight for its next tower (its lane tower, then the main tower, then the last tower
-  open) and crosses by the bridge that keeps its walk short; it does not walk road
-  corners like a robot. Steering turns a unit around standing tower footprints by
+  towers are destroyed), but only within **4 tiles of the river**; the area near the main
+  tower stays locked. Units and buildings cannot be placed in the river, on a bridge, in
+  a standing tower or another building, or on a corner rock. This holds for the player and
+  for the bot, and a Rift Toss cast onto a tower drops its hatchling on the nearest free
+  ground. There are only two bridges, one on the left and one on the right (2 tiles tall,
+  1 tile wide); units cross the river only at those bridges. A unit keeps to the lane it
+  was placed on and only moves to the other lane when its target is there (an enemy unit
+  inside its sight range, or a building a building-only unit targets). A unit locks onto
+  the first thing it sees inside its sight range and keeps that target until the target
+  dies, leaves sight range, or (for the main tower) is no longer attackable. An enemy unit
+  that is right next to a unit (body gap of 0.75 tile or less) always pulls that unit's
+  target onto itself, even when the unit is locked on a tower or a farther unit. A Decoy
+  Totem changes a unit's target only when the totem is closer to the unit than the
+  current target (or the first target it would pick), so a unit next to a tower does not
+  leave for a farther totem. The lane road is only a suggestion: a unit with nothing in
+  sight heads straight for its next tower (its lane tower, then the main tower, then the
+  last tower open) and crosses by the bridge that keeps its walk short; it does not walk
+  road corners like a robot. Steering turns a unit around standing tower footprints by
   aiming for the nearer visible corner, and around other bodies by heading for a point
   beside and past the body on the shorter side, so fast units run around slow allies.
   Detours that would need water or the arena edge are skipped, so a heavy unit in a
   choke point pushes through. Units cut straight through a fallen side tower's spot
-  only after that tower is destroyed (the lane route data drops that tower's wrap
-  then; the arena always draws the standing ring paths). A unit placed on a tile
+  only after that tower is destroyed (the lane route data drops that tower's square
+  then; the arena always draws the standing road squares). A unit placed on a tile
   touching a tower slides around that tower instead of stalling. Units and buildings
-  cannot be placed on a standing tower tile or another building.
+  cannot be placed on a standing tower tile, another building or a corner rock.
 - **Energy:** starts at 5, max 10, 1 point every 2.8 s. It earns 2× from 2:00 remaining and
   3× during overtime. The bar has 10 light-blue segments and a decimal number on the left.
 - **Match:** 3:00 regular time + 1:00 overtime. Destroying the enemy main tower wins.

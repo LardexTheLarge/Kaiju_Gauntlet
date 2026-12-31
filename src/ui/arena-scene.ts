@@ -7,12 +7,7 @@ import type {
   TowerEntity,
   UnitEntity,
 } from '../game/engine';
-import {
-  SIDE_RING_HALF,
-  SIDE_RING_WIDTH,
-  laneRoutePath,
-  snapToTile,
-} from '../game/pathing';
+import { laneRoutePath, snapToTile } from '../game/pathing';
 import { createRng } from '../game/rng';
 import { cardCharacterSvg } from './card-art';
 
@@ -166,13 +161,12 @@ function towerBarLayout(tower: TowerEntity): TowerBarLayout {
   const barW = tower.radius * 2;
   const barH = isMain ? 12 : 11;
   const barX = tower.x - barW / 2;
-  // Side towers: on the tower, along its bottom edge.
-  // Main tower: player's bar on the tower's bottom edge, enemy's bar on its top edge.
-  const barY = isMain
-    ? tower.team === 'player'
+  // The player's towers keep their bar on the bottom edge. The enemy's towers
+  // show their bar on the top edge, as seen from the player's side.
+  const barY =
+    tower.team === 'player'
       ? tower.y + tower.radius - barH
-      : tower.y - tower.radius
-    : tower.y + tower.radius - barH;
+      : tower.y - tower.radius;
   return { barW, barH, barX, barY };
 }
 
@@ -313,9 +307,9 @@ export class ArenaScene extends Phaser.Scene {
     g.fillStyle(FIELD, 1);
     g.fillRect(0, 0, W, H);
 
-    // Visible lane roads: they turn 90 degrees where the side tower center
-    // column meets the main tower center row, and pass around the outer side
-    // of the side towers on both halves.
+    // Visible white lane roads: they turn 90 degrees where the side tower
+    // center column meets the main tower center row, and make a 3.5 x 3.5 tile
+    // square under each side tower on both halves.
     for (const lane of ['left', 'right'] as const) {
       const route = laneRoutePath(lane, true, true);
       this.drawRoad(
@@ -334,65 +328,6 @@ export class ArenaScene extends Phaser.Scene {
       const y = row * tile;
       g.lineStyle(row % 4 === 0 ? 2 : 1.2, GRID_LINE, row % 4 === 0 ? 0.42 : 0.24);
       g.lineBetween(0, y, W, y);
-    }
-
-    // Raised ring path that wraps completely around every side tower.
-    for (const team of ['player', 'enemy'] as Team[]) {
-      for (const lane of ['left', 'right'] as const) {
-        const tower = ARENA.towerPositions[team][lane];
-        this.drawSideTowerRing(g, tower.x, tower.y);
-      }
-    }
-  }
-
-  /**
-   * Raised 0.5 tile wide wooden ring path around a side tower, built above the
-   * clear land: a drop shadow, a dark curb, a plank top face with a light
-   * bevel. The ring centerline sits 0.5 tile off the tower edge, so the path
-   * leaves a 0.25 tile strip of clear land between the tower and the path.
-   */
-  private drawSideTowerRing(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
-    const half = SIDE_RING_HALF;
-    const w = SIDE_RING_WIDTH;
-    const curb = 1.6;
-    const outer = half + w / 2 + curb;
-    const inner = half - w / 2 - curb;
-    const fillRing = (
-      color: number,
-      alpha: number,
-      o: number,
-      i: number,
-      ox: number,
-      oy: number,
-    ): void => {
-      g.fillStyle(color, alpha);
-      const strip = o - i;
-      g.fillRect(x - o + ox, y - o + oy, o * 2, strip);
-      g.fillRect(x - o + ox, y + i + oy, o * 2, strip);
-      g.fillRect(x - o + ox, y - i + oy, strip, i * 2);
-      g.fillRect(x + i + ox, y - i + oy, strip, i * 2);
-    };
-    // Drop shadow: the path sits above the clear land.
-    fillRing(0x0b2a45, 0.3, outer, inner, 2.5, 4);
-    // Curb around the whole ring.
-    fillRing(0x2f1d12, 0.95, outer, inner, 0, 0);
-    // Wooden top face of the raised walkway.
-    fillRing(0x5b3f2c, 1, half + w / 2, half - w / 2, 0, 0);
-    fillRing(0x8a6244, 1, half + w / 2 - 1.6, half - w / 2 + 1.6, 0, 0);
-    // Light bevel along the top face.
-    g.fillStyle(0xf0c896, 0.5);
-    const face = w - 5.2;
-    // Top run.
-    g.fillRect(x - half - face / 2, y - half - face / 2, face, 1.6);
-    // Left run.
-    g.fillRect(x - half - face / 2, y - half - face / 2, 1.6, face);
-    // Plank seams across the four runs.
-    g.lineStyle(1, 0x3a2417, 0.45);
-    for (let t = -half + 12; t <= half - 8; t += 16) {
-      g.lineBetween(x + t, y - half - face / 2, x + t, y - half + face / 2);
-      g.lineBetween(x + t, y + half - face / 2, x + t, y + half + face / 2);
-      g.lineBetween(x - half - face / 2, y + t, x - half + face / 2, y + t);
-      g.lineBetween(x + half - face / 2, y + t, x + half + face / 2, y + t);
     }
   }
 
@@ -435,57 +370,111 @@ export class ArenaScene extends Phaser.Scene {
     g.lineBetween(0, riverTop, W, riverTop);
     g.lineBetween(0, riverBottom, W, riverBottom);
 
-    // Bridges: the only safe crossings.
+    // Bridges: the only safe crossings. Each bridge is 1 tile wide and 2 tiles
+    // tall, so it spans exactly from the top bank to the bottom bank.
     for (const bridge of ARENA.bridges) {
       const x = bridge.x;
       const hw = ARENA.bridgeHalfWidth;
-      const top = riverTop - 14;
-      const bottom = riverBottom + 14;
+      const top = riverTop;
+      const bottom = riverBottom;
       const height = bottom - top;
 
+      // Shadow under the deck.
       g.fillStyle(0x0b2a45, 0.35);
-      g.fillRoundedRect(x - hw, top + 5, hw * 2, height, 12);
+      g.fillRoundedRect(x - hw, top + 4, hw * 2, height, 8);
 
-      // Stone landings at both banks.
-      g.fillStyle(0xcfd8de, 1);
-      g.fillRoundedRect(x - hw - 12, top - 10, hw * 2 + 24, 15, 6);
-      g.fillRoundedRect(x - hw - 12, bottom - 5, hw * 2 + 24, 15, 6);
-      g.lineStyle(1.4, 0x3b6f9c, 0.7);
-      g.strokeRoundedRect(x - hw - 12, top - 10, hw * 2 + 24, 15, 6);
-      g.strokeRoundedRect(x - hw - 12, bottom - 5, hw * 2 + 24, 15, 6);
-
-      // Deck.
+      // Dark curb and wooden deck.
+      g.fillStyle(0x2f1d12, 1);
+      g.fillRoundedRect(x - hw, top, hw * 2, height, 7);
       g.fillStyle(0x5b3f2c, 1);
-      g.fillRoundedRect(x - hw + 3, top, hw * 2 - 6, height, 9);
+      g.fillRoundedRect(x - hw + 2, top + 1, hw * 2 - 4, height - 2, 6);
       g.fillStyle(0x8a6244, 1);
-      g.fillRoundedRect(x - hw + 8, top + 3, hw * 2 - 16, height - 6, 7);
+      g.fillRoundedRect(x - hw + 5, top + 4, hw * 2 - 10, height - 8, 4);
 
       // Planks.
-      for (let y = top + 13; y < bottom - 5; y += 9) {
-        g.lineStyle(1.4, 0x3a2417, 0.55);
-        g.lineBetween(x - hw + 10, y, x + hw - 10, y);
-        g.lineStyle(1, 0xf0c896, 0.22);
-        g.lineBetween(x - hw + 12, y + 2, x + hw - 12, y + 2);
+      for (let y = top + 8; y < bottom - 3; y += 8) {
+        g.lineStyle(1.2, 0x3a2417, 0.5);
+        g.lineBetween(x - hw + 6, y, x + hw - 6, y);
+        g.lineStyle(1, 0xf0c896, 0.2);
+        g.lineBetween(x - hw + 8, y + 2, x + hw - 8, y + 2);
       }
 
-      // Rails and caps.
+      // Rails along both edges.
       g.fillStyle(0x3a2417, 1);
-      g.fillRoundedRect(x - hw + 1, top + 3, 7, height - 6, 3);
-      g.fillRoundedRect(x + hw - 8, top + 3, 7, height - 6, 3);
-      g.lineStyle(1.4, 0xf0c896, 0.55);
-      g.lineBetween(x - hw + 4.5, top + 8, x - hw + 4.5, bottom - 8);
-      g.lineBetween(x + hw - 4.5, top + 8, x + hw - 4.5, bottom - 8);
+      g.fillRoundedRect(x - hw, top + 1, 4, height - 2, 2);
+      g.fillRoundedRect(x + hw - 4, top + 1, 4, height - 2, 2);
+      g.lineStyle(1.2, 0xf0c896, 0.5);
+      g.lineBetween(x - hw + 1.5, top + 6, x - hw + 1.5, bottom - 6);
+      g.lineBetween(x + hw - 1.5, top + 6, x + hw - 1.5, bottom - 6);
 
       // Corner posts.
-      for (const py of [top + 4, bottom - 4]) {
-        for (const px of [x - hw + 4.5, x + hw - 4.5]) {
+      for (const py of [top + 3, bottom - 3]) {
+        for (const px of [x - hw + 2, x + hw - 2]) {
           g.fillStyle(0x5b3f2c, 1);
-          g.fillCircle(px, py, 5);
-          g.lineStyle(1.3, 0xf0c896, 0.6);
-          g.strokeCircle(px, py, 5);
+          g.fillCircle(px, py, 3.4);
+          g.lineStyle(1.1, 0xf0c896, 0.55);
+          g.strokeCircle(px, py, 3.4);
         }
       }
     }
+
+    // Small rocks block the four corners of the grid.
+    for (const rock of ARENA.cornerRocks) {
+      this.drawCornerRock(g, rock.x, rock.y);
+    }
+  }
+
+  /** Small boulder sitting on one grid corner, drawn from above. */
+  private drawCornerRock(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
+    const r = ARENA.cornerRockHalf;
+    g.fillStyle(0x0b2a45, 0.3);
+    g.fillEllipse(x + 2, y + r * 0.62, r * 2.1, r * 0.75);
+    fillPoly(
+      g,
+      [
+        [x - r, y + r * 0.2],
+        [x - r * 0.72, y - r * 0.62],
+        [x - r * 0.05, y - r],
+        [x + r * 0.7, y - r * 0.55],
+        [x + r, y + r * 0.18],
+        [x + r * 0.5, y + r * 0.74],
+        [x - r * 0.45, y + r * 0.72],
+      ],
+      0x6b7c85,
+    );
+    fillPoly(
+      g,
+      [
+        [x - r * 0.72, y - r * 0.62],
+        [x - r * 0.05, y - r],
+        [x + r * 0.7, y - r * 0.55],
+        [x + r * 0.1, y - r * 0.12],
+        [x - r * 0.5, y - r * 0.08],
+      ],
+      0x9fb0b8,
+    );
+    fillPoly(
+      g,
+      [
+        [x + r * 0.1, y - r * 0.12],
+        [x + r * 0.7, y - r * 0.55],
+        [x + r, y + r * 0.18],
+        [x + r * 0.5, y + r * 0.74],
+        [x + r * 0.08, y + r * 0.38],
+      ],
+      0x4b5a63,
+    );
+    g.lineStyle(1.2, 0x2c3a42, 0.85);
+    g.beginPath();
+    g.moveTo(x - r, y + r * 0.2);
+    g.lineTo(x - r * 0.72, y - r * 0.62);
+    g.lineTo(x - r * 0.05, y - r);
+    g.lineTo(x + r * 0.7, y - r * 0.55);
+    g.lineTo(x + r, y + r * 0.18);
+    g.lineTo(x + r * 0.5, y + r * 0.74);
+    g.lineTo(x - r * 0.45, y + r * 0.72);
+    g.closePath();
+    g.strokePath();
   }
 
   // ---------------------------------------------------------------------------
@@ -572,17 +561,19 @@ export class ArenaScene extends Phaser.Scene {
     const time = this.clock;
 
     // Open deployment sides stay marked after an enemy side tower is destroyed.
+    // An open enemy side only reaches 4 tiles from the river.
     const openings = this.engine.deploymentOpenings('player');
-    const zoneH = ARENA.riverTop - ARENA.deployRiverPadding;
+    const zoneTop = ARENA.riverTop - ARENA.openDeployDepth;
+    const zoneH = ARENA.openDeployDepth - ARENA.deployRiverPadding;
     const halfW = ARENA.width / 2;
     const zonePulse = 0.5 + 0.5 * Math.sin(time * 3.2);
     for (const side of ['left', 'right'] as const) {
       if (!openings[side]) continue;
       const x0 = side === 'left' ? 0 : halfW;
       g.fillStyle(TEAM_PALETTES.player.primary, 0.08 + zonePulse * 0.03);
-      g.fillRect(x0, 0, halfW, zoneH);
+      g.fillRect(x0, zoneTop, halfW, zoneH);
       g.lineStyle(3, TEAM_PALETTES.player.primary, 0.7);
-      g.strokeRect(x0 + 1.5, 1.5, halfW - 3, zoneH - 3);
+      g.strokeRect(x0 + 1.5, zoneTop + 1.5, halfW - 3, zoneH - 3);
     }
 
     // Active Mending Spring zones.
@@ -679,7 +670,7 @@ export class ArenaScene extends Phaser.Scene {
     const H = ARENA.height;
     const b = ARENA.bounds;
 
-    // Legal tiles glow in blue; locked enemy tiles get a soft dark cover.
+    // Legal tiles glow in blue. No color is drawn on locked areas by default.
     for (let row = 0; row < ARENA.rows; row += 1) {
       for (let col = 0; col < ARENA.cols; col += 1) {
         const cx = (col + 0.5) * tile;
@@ -688,9 +679,6 @@ export class ArenaScene extends Phaser.Scene {
         if (!inBounds) continue;
         if (this.engine.canPlaceCard(card, 'player', cx, cy)) {
           g.fillStyle(TEAM_PALETTES.player.primary, 0.08 + pulse * 0.03);
-          g.fillRect(col * tile, row * tile, tile, tile);
-        } else if (cy <= ARENA.riverTop - ARENA.deployRiverPadding) {
-          g.fillStyle(0x0b2a45, 0.22);
           g.fillRect(col * tile, row * tile, tile, tile);
         }
       }
@@ -706,10 +694,6 @@ export class ArenaScene extends Phaser.Scene {
       g.lineBetween(0, y, W, y);
     }
 
-    // Shade the river band so the placement limit is clear.
-    g.fillStyle(0x0b2a45, 0.22);
-    g.fillRect(0, ARENA.riverTop, W, ARENA.riverBottom - ARENA.riverTop);
-
     if (!this.hover.inside) return;
 
     // Snap the hover point to the center of the tile under the cursor.
@@ -721,8 +705,26 @@ export class ArenaScene extends Phaser.Scene {
     const valid = this.engine.canPlaceCard(card, 'player', hx, hy);
     const cardColor = colorNumber(card.color);
 
+    // Hovering an unplaceable tile marks every land tile where this card cannot
+    // go in transparent red (enemy half, towers, buildings and rocks). The
+    // river keeps its normal water color; it just cannot hold the card.
+    if (!valid) {
+      for (let r = 0; r < ARENA.rows; r += 1) {
+        for (let c = 0; c < ARENA.cols; c += 1) {
+          const cx = (c + 0.5) * tile;
+          const cy = (r + 0.5) * tile;
+          const inBounds = cx >= b.left && cx <= b.right && cy >= b.top && cy <= b.bottom;
+          if (!inBounds) continue;
+          if (cy > ARENA.riverTop && cy < ARENA.riverBottom) continue;
+          if (this.engine.canPlaceCard(card, 'player', cx, cy)) continue;
+          g.fillStyle(0xdc2626, 0.16 + pulse * 0.04);
+          g.fillRect(c * tile, r * tile, tile, tile);
+        }
+      }
+    }
+
     // Highlight the target tile.
-    g.fillStyle(valid ? cardColor : 0xdc2626, 0.28);
+    g.fillStyle(valid ? cardColor : 0xdc2626, valid ? 0.28 : 0.34);
     g.fillRect(col * tile, row * tile, tile, tile);
     g.lineStyle(2.4, valid ? 0x0b2a45 : 0xdc2626, 0.95);
     g.strokeRect(col * tile + 1, row * tile + 1, tile - 2, tile - 2);
@@ -840,7 +842,7 @@ export class ArenaScene extends Phaser.Scene {
       return;
     }
 
-    // Main tower: a large 6 x 6 tile square keep that stays inside its
+    // Main tower: a large 4 x 4 tile square keep that stays inside its
     // footprint, with flat colors and no glow effects.
     const s = r * 0.94;
     g.fillStyle(p.deep, 1);

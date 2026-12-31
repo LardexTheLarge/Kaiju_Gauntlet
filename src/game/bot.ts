@@ -4,6 +4,7 @@ import {
   TILE,
   getCard,
   type CardDefinition,
+  type CardId,
   type UnitKind,
 } from './data';
 import { clamp, distance } from './pathing';
@@ -86,8 +87,40 @@ export class BattleBot {
       return;
     }
 
-    const result = this.engine.playCard('enemy', move.handIndex, move.x, move.y);
+    const cardId = this.engine.hands.enemy[move.handIndex];
+    const spot = cardId ? this.placeableSpot(cardId, move.x, move.y) : null;
+    if (!spot) {
+      this.timer = AI_TUNING.idleRetry;
+      return;
+    }
+    const result = this.engine.playCard('enemy', move.handIndex, spot.x, spot.y);
     this.timer = result.ok ? this.nextThinkDelay() : AI_TUNING.idleRetry;
+  }
+
+  /**
+   * A legal spot for the card: the wanted point when it is legal, otherwise
+   * the nearest legal point within a few tiles. So the bot never plays a unit
+   * or building inside a tower, another building or a corner rock.
+   */
+  private placeableSpot(cardId: CardId, x: number, y: number): { x: number; y: number } | null {
+    const card = getCard(cardId);
+    if (this.engine.canPlaceCard(card, 'enemy', x, y)) return { x, y };
+    const tile = ARENA.tile;
+    const b = ARENA.bounds;
+    let best: { x: number; y: number } | null = null;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (let dy = -6; dy <= 6; dy += 1) {
+      for (let dx = -6; dx <= 6; dx += 1) {
+        const px = clamp(x + dx * tile, b.left + tile * 0.6, b.right - tile * 0.6);
+        const py = clamp(y + dy * tile, b.top + tile * 0.6, b.bottom - tile * 0.6);
+        const d = Math.hypot(px - x, py - y);
+        if (d >= bestDist) continue;
+        if (!this.engine.canPlaceCard(card, 'enemy', px, py)) continue;
+        bestDist = d;
+        best = { x: px, y: py };
+      }
+    }
+    return best;
   }
 
   private nextThinkDelay(): number {

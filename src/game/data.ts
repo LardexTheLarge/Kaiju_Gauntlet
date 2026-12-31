@@ -9,7 +9,7 @@
  */
 
 export type Team = 'player' | 'enemy';
-export type CardType = 'unit' | 'offense' | 'support';
+export type CardType = 'unit' | 'offense' | 'support' | 'building';
 export type UnitKind = 'hatchling' | 'calf' | 'sniper' | 'brute';
 export type CardId =
   | 'ember-hatchling'
@@ -69,8 +69,9 @@ export type SpellConfig =
 export interface BuildingConfig {
   health: number;
   lifetime: number;
-  /** Tile range in which enemy units are pulled onto the building. */
-  targetRange: number;
+  /** Distraction range in tiles: enemy units closer to this building than to
+   * their current target are pulled onto the building. */
+  distractionRange: number;
   radius: number;
 }
 
@@ -130,8 +131,8 @@ export const ARENA = {
   /** River band: rows 15 and 16 (two tiles tall). */
   riverTop: tiles(15),
   riverBottom: tiles(17),
-  /** Half width of a bridge deck: one tile on each side of its center. */
-  bridgeHalfWidth: tiles(1),
+  /** Half width of a bridge deck: the bridge is 1 tile wide (2 tiles tall). */
+  bridgeHalfWidth: tiles(0.5),
   /** Gap between the river edge and the point where a unit lines up for a bridge. */
   bankInset: tiles(0.25),
   /** Two bridges, far apart near the left and right sides (columns 3.5 and 14.5). */
@@ -141,14 +142,24 @@ export const ARENA = {
   ],
   /** Distance kept from the river when placing units or buildings. */
   deployRiverPadding: tiles(0.25),
+  /** After a side tower falls, the open enemy area reaches only this far from the river. */
+  openDeployDepth: tiles(4),
   /** Extra inset used when a Rift Toss spawn must be moved onto ground. */
   riftGroundInset: tiles(0.375),
   /**
-   * Centerline distance from a side tower edge to the raised ring path around
-   * it (0.5 tile) and the width of that ring path (0.5 tile).
+   * Centerline half-size of the white lane road square (3.5 x 3.5 tiles) that
+   * runs under each side tower.
    */
-  sideRingOffset: tiles(0.5),
-  sideRingWidth: tiles(0.5),
+  sideRoadHalf: tiles(1.75),
+  /** Centers of the four small rocks that block the four grid corners. */
+  cornerRocks: [
+    { x: tiles(0.5), y: tiles(0.5) },
+    { x: GRID_W - tiles(0.5), y: tiles(0.5) },
+    { x: tiles(0.5), y: GRID_H - tiles(0.5) },
+    { x: GRID_W - tiles(0.5), y: GRID_H - tiles(0.5) },
+  ],
+  /** Half-size of a corner rock body. */
+  cornerRockHalf: tiles(0.42),
   /** Edge-to-edge gap at which a unit right next to an enemy unit switches to it. */
   closeCombatGap: tiles(0.75),
   /**
@@ -243,6 +254,7 @@ export const CARD_TYPE_LABEL: Record<CardType, string> = {
   unit: 'Unit',
   offense: 'Offense',
   support: 'Support',
+  building: 'Building',
 };
 
 export const CARDS: CardDefinition[] = [
@@ -385,15 +397,15 @@ export const CARDS: CardDefinition[] = [
   {
     id: 'decoy-totem',
     name: 'Decoy Totem',
-    type: 'support',
+    type: 'building',
     cost: 3,
     color: '#A3E635',
     ink: '#172304',
-    description: 'Draws enemies in its target range onto itself. No attack.',
+    description: 'Draws closer enemies in its distraction range onto itself. No attack.',
     building: {
       health: 720,
       lifetime: 15,
-      targetRange: tiles(6),
+      distractionRange: tiles(6),
       radius: tiles(0.75),
     },
   },
@@ -492,7 +504,7 @@ export function getCardStatLines(card: CardDefinition): Array<{ label: string; v
     return [
       { label: 'Health', value: formatNumber(b.health) },
       { label: 'Lifetime', value: seconds(b.lifetime) },
-      { label: 'Target range', value: formatTiles(b.targetRange) },
+      { label: 'Distraction range', value: formatTiles(b.distractionRange) },
       { label: 'Footprint', value: formatTiles(b.radius) },
       { label: 'Attack', value: 'None' },
       { label: 'Placement', value: 'Your half of the arena' },
@@ -530,7 +542,7 @@ export function getCardQuickStats(card: CardDefinition): Array<{ label: string; 
     return [
       { label: 'Health', value: formatNumber(card.building.health) },
       { label: 'Lifetime', value: seconds(card.building.lifetime) },
-      { label: 'Target', value: formatTiles(card.building.targetRange) },
+      { label: 'Distraction range', value: formatTiles(card.building.distractionRange) },
     ];
   }
   return [];

@@ -109,6 +109,13 @@ export function isInWaterOffBridge(x: number, y: number, clearance = 0): boolean
   return !ARENA.bridges.some((bridge) => Math.abs(x - bridge.x) <= ARENA.bridgeHalfWidth - clearance);
 }
 
+/** True when a point is inside one of the four corner rocks (plus an optional pad). */
+export function insideCornerRock(x: number, y: number, pad = 0): boolean {
+  return ARENA.cornerRocks.some(
+    (rock) => distanceToSquare(x, y, rock.x, rock.y, ARENA.cornerRockHalf + pad) < 1,
+  );
+}
+
 /**
  * Clamps a point into the playable area. If the point lands in the river
  * outside a bridge, it moves to the nearest bank so ground units never spawn
@@ -129,34 +136,29 @@ export function toPlayableGround(x: number, y: number, clearance = 0): Point {
 }
 
 // ---------------------------------------------------------------------------
-// Lane roads: a 90 degree path that wraps around the tower edge tiles
+// Lane roads: a 90 degree path with a 3.5 x 3.5 tile square under each side tower
 // ---------------------------------------------------------------------------
 
 export type LaneSide = 'left' | 'right';
 
-/** Centerline half-size of the raised ring path around a side tower. */
-export const SIDE_RING_HALF = TOWERS.side.radius + ARENA.sideRingOffset;
-/** Width of the raised ring path around a side tower (0.5 tile). */
-export const SIDE_RING_WIDTH = ARENA.sideRingWidth;
-
 /**
  * Forward lane route in pixels from the player main tower to the enemy main
- * tower. The road turns 90 degrees where the side tower center column meets
- * the main tower center row, and runs around the outer side of each side
- * tower at a 0.5 tile offset (the centerline of the raised 0.5 tile ring path
- * that wraps the tower completely). A destroyed side tower removes its
- * wrap-around, so the road can cut straight through the fallen tower's spot.
+ * tower. The road is the white path that links the bridges to the main tower.
+ * It turns 90 degrees where the side tower center column meets the main tower
+ * center row, and makes a 3.5 x 3.5 tile square under each side tower. A
+ * destroyed side tower removes its square, so the road can cut straight
+ * through the fallen tower's spot.
  */
 export function laneRoutePath(
   lane: LaneSide,
   ownTowerAlive: boolean,
   enemyTowerAlive: boolean,
 ): Point[] {
-  const wrap = ARENA.sideRingOffset;
+  const squareHalf = ARENA.sideRoadHalf;
   const laneX = lane === 'left' ? ARENA.bridges[0].x : ARENA.bridges[1].x;
-  const sideHalf = TOWERS.side.radius;
   const mainHalf = TOWERS.main.radius;
-  const outerX = lane === 'left' ? laneX - sideHalf - wrap : laneX + sideHalf + wrap;
+  const outerX = lane === 'left' ? laneX - squareHalf : laneX + squareHalf;
+  const innerX = lane === 'left' ? laneX + squareHalf : laneX - squareHalf;
   const playerMain = ARENA.towerPositions.player.main;
   const enemyMain = ARENA.towerPositions.enemy.main;
   const playerSide = ARENA.towerPositions.player[lane];
@@ -170,29 +172,34 @@ export function laneRoutePath(
     points.push({ x, y });
   };
 
+  // A 3.5 x 3.5 tile square centered under a side tower: the road runs all
+  // the way around the tower center, then continues straight up the lane.
+  const addSquare = (towerY: number): void => {
+    add(laneX, towerY + squareHalf);
+    add(innerX, towerY + squareHalf);
+    add(innerX, towerY - squareHalf);
+    add(outerX, towerY - squareHalf);
+    add(outerX, towerY + squareHalf);
+    add(laneX, towerY + squareHalf);
+    add(laneX, towerY - squareHalf);
+  };
+
   // Leave the player main tower at its side edge, on the main tower center row.
   add(mainEdge(playerMain.x), playerMain.y);
   add(laneX, playerMain.y);
   if (ownTowerAlive) {
-    // Wrap around the outer edge tiles of the player's side tower.
-    add(laneX, playerSide.y + sideHalf + wrap);
-    add(outerX, playerSide.y + sideHalf + wrap);
-    add(outerX, playerSide.y - sideHalf - wrap);
-    add(laneX, playerSide.y - sideHalf - wrap);
+    addSquare(playerSide.y);
   } else {
     // Shortcut: straight through the fallen tower's spot.
-    add(laneX, playerSide.y - sideHalf - wrap);
+    add(laneX, playerSide.y - squareHalf);
   }
   add(laneX, playerBankY);
   add(laneX, enemyBankY);
   if (enemyTowerAlive) {
-    add(laneX, enemySide.y + sideHalf + wrap);
-    add(outerX, enemySide.y + sideHalf + wrap);
-    add(outerX, enemySide.y - sideHalf - wrap);
-    add(laneX, enemySide.y - sideHalf - wrap);
+    addSquare(enemySide.y);
   } else {
     // Shortcut: straight through the fallen tower's spot.
-    add(laneX, enemySide.y - sideHalf - wrap);
+    add(laneX, enemySide.y - squareHalf);
   }
   // Final 90 degree turn on the enemy main tower center row.
   add(laneX, enemyMain.y);
@@ -253,7 +260,7 @@ export interface DeploymentOpenings {
 
 /** True when a point is a legal place to put a card for the given team. */
 export function canPlaceCardAt(
-  card: { type: 'unit' | 'offense' | 'support'; spell?: unknown; building?: unknown },
+  card: { type: 'unit' | 'offense' | 'support' | 'building'; spell?: unknown; building?: unknown },
   team: Team,
   x: number,
   y: number,
@@ -277,9 +284,13 @@ export function canPlaceCardAt(
     if (y < playerOwnHalfMinY) return false; // river band
   }
 
-  // On the opponent's half, only a side whose side tower is destroyed is open.
+  // On the opponent's half, only a side whose side tower is destroyed is open,
+  // and only up to 4 tiles from the river.
   const side = x < ARENA.width / 2 ? 'left' : 'right';
-  return Boolean(openings && openings[side]);
+  if (!openings || !openings[side]) return false;
+  return team === 'player'
+    ? y >= ARENA.riverTop - ARENA.openDeployDepth
+    : y <= ARENA.riverBottom + ARENA.openDeployDepth;
 }
 
 /** Center of the tile that contains an arena point (18 x 32 tile grid). */
