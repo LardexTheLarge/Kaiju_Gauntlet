@@ -111,7 +111,12 @@ person can test the full match loop offline. The online friend match stays the n
    tabs, locked slots, locked areas and locked game modes all show a “Work in progress”
    popup. The Battle menu card fills the space down to the bottom nav, and on the menu the
    bottom nav sits inside the menu card so one seamless card background wraps around it.
-   The arena picture on the menu uses the real in-game arena layout. On the Deck tab, the
+   The arena picture on the menu uses the real in-game arena layout: 3 × 3 side towers with
+   6.5 tile range over 3.5 × 3.5 tile plazas, 4 × 4 main tower assets with a 3.5 × 3.5 tile
+   hit box over 4.5 × 4.5 tile plazas, lane roads that leave each main tower on its second
+   tile row, rocks on the grid corners, riverside corners and both rows behind the main
+   towers (6 tiles open right behind each main tower), and unit hit boxes at 70% of the
+   asset radius while the art keeps its full size. On the Deck tab, the
    hover stats are a vertical list that follows the mouse pointer and change with the card
    under it; the card dropdown floats over the grid under the selected card, is the same
    width as the card and does not move other cards; the card info modal is 560 px wide on
@@ -186,19 +191,24 @@ drawing or UI code:
   blue grid lines, so there are no visible 4 × 4 chunks, with no frame or rounded canvas
   edge. The white lane roads (the same path that links the bridges to the main tower) run
   in straight horizontal and vertical runs with **90 degree turns** where the side tower
-  center column meets the main tower center row, and paint a **full 3.5 × 3.5 tile white
-  plaza centered under each side tower**. There is no separate brown or wooden path. The
-  plaza stays painted after its tower falls and the rubble sits inside it, so no part of
-  the path looks missing. River: rows 15–16 (**2 tiles tall**). Bridges: columns 3.5 and
-  14.5 (far apart), each **2 tiles tall and 1.5 tiles wide**, spanning the river exactly.
-  Eight tiles hold a small rock and are blocked for units and buildings: the four grid
-  corners plus the four riverside corners (left and right edge, rows 14 and 17). Side
-  towers are **3 × 3 tiles**, line up with the bridges at columns 3.5 and 14.5 and stay
-  **2 tiles from the left and right edges** (columns 2–4 and 13–15); they sit on rows
-  6–8 (enemy) and 23–25 (player): **6 tiles clear of the river** so their 5.5 tile range
-  cannot reach the bridge, and one tile clear of the main tower. Main towers are **4 × 4
-  tiles** on column 9, rows 1–4 (enemy) and 27–30 (player), **1 tile from the top and
-  bottom edges**. Player towers are blue, enemy towers are red.
+  center column meets the second tile row from the top edge of each main tower, and paint
+  a **full 3.5 × 3.5 tile white plaza centered under each side tower** and a **full
+  4.5 × 4.5 tile white plaza centered under each main tower**. There is no separate brown
+  or wooden path. The plazas stay painted after a tower falls and the rubble sits inside
+  them, so no part of the path looks missing. River: rows 15–16 (**2 tiles tall**).
+  Bridges: columns 3.5 and 14.5 (far apart), each **2 tiles tall and 1.5 tiles wide**,
+  spanning the river exactly. 28 tiles hold a small rock and are blocked for units and
+  buildings: the four grid corners, the four riverside corners (left and right edge, rows
+  14 and 17), and both back rows behind the main towers (row 0 on the enemy side and row
+  31 on the player side) on columns 0–5 and 12–17, so only the 6 centre tiles (columns
+  6–11) right behind each main tower stay open. Side towers are **3 × 3 tiles**, line up
+  with the bridges at columns 3.5 and 14.5 and stay **2 tiles from the left and right
+  edges** (columns 2–4 and 13–15); they sit on rows 5–7 (enemy) and 24–26 (player): **7
+  tiles clear of the river** so their **6.5 tile range** cannot reach the bridge, and
+  their asset edge touches the main tower. Main tower assets are **4 × 4 tiles** on
+  column 9, rows 1–4 (enemy) and 27–30 (player), **1 tile from the top and bottom
+  edges**; the main tower hit box is **3.5 × 3.5 tiles** so a unit can pass beside it to
+  the open tiles behind it. Player towers are blue, enemy towers are red.
   Tower text labels and the shielded label are gone. Tower health bars match the tower
   width: the player's towers (side and main) sit on the tower's bottom edge, and the
   enemy's towers (side and main) sit on the tower's top edge as seen from the player's
@@ -213,9 +223,9 @@ drawing or UI code:
 - **Pacing (updated December 2026):** unit names, spell names, health and damage stay the
   same, but movement, attack speed and tower attack speed are much slower. Energy gain is
   unchanged.
-- **Towers:** side tower 2000 health, 58 damage, 1.6 s hit speed, 5.5 tile range, 3 × 3
+- **Towers:** side tower 2000 health, 58 damage, 1.6 s hit speed, 6.5 tile range, 3 × 3
   tile body; main tower 3000 health, 42 damage, 2 s hit speed, 6 tile range, 4 × 4 tile
-  body. Side towers do more damage. Every tower is a solid body: units and buildings
+  asset with a 3.5 × 3.5 tile hit box. Side towers do more damage. Every tower is a solid body: units and buildings
   cannot be placed in its footprint and cannot be pushed into it. Placement checks the
   tile: a tile that does not overlap a standing tower footprint is legal, so the tiles
   exactly 1 tile away from a side or main tower can hold units and buildings (the body
@@ -223,7 +233,11 @@ drawing or UI code:
   can target the main tower only after at least one side tower falls, but spells can
   damage it at any time. A main tower that takes damage from any source wakes up and
   shoots anything in its range; it also wakes when a side tower falls.
-- **Units:** every unit has a **5.5 tile sight range** from its center. Ember Hatchling
+- **Units:** every unit has a **5.5 tile sight range** from its center. Each unit's hit
+  box (body) radius is 70% of its asset radius, while the card art keeps its full asset
+  size; when two units touch, their art squashes (up to 30%) on the contact side so the
+  full-size art meets as the smaller hit boxes touch.
+  Ember Hatchling
   420 HP / 72 damage / 1.35 s hit speed / 1.7 tiles per second; Ironhide Calf 860 HP /
   96 damage / 1.7 s / 1.1 tiles per second; Spore Sniper 390 HP / 88 damage / 2 s with a
   3.25 tile ranged attack / 0.95 tiles per second; Shellback Brute 1900 HP / 115 damage /

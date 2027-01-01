@@ -882,7 +882,7 @@ export class App {
             <span class="game-card__name" id="modal-title">${card.name}</span>
           </div>
           <div class="info-head">
-            <span class="type-pill type-pill--${card.type}"><i aria-hidden="true"></i>${CARD_TYPE_LABEL[card.type]}</span>
+            <span class="type-pill type-pill--${card.type}">${CARD_TYPE_LABEL[card.type]}</span>
           </div>
           <p class="info-desc">${card.description}</p>
           <dl class="stats-grid">

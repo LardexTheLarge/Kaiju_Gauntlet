@@ -158,16 +158,16 @@ interface TowerBarLayout {
 /** Shared health bar layout for a tower, used by the bar and the health text. */
 function towerBarLayout(tower: TowerEntity): TowerBarLayout {
   const isMain = tower.slot === 'main';
-  // Bar width matches the tower footprint: 3 tiles for side towers, 4 for main.
-  const barW = tower.radius * 2;
+  // Bar width matches the tower asset: 3 tiles for side towers, 4 for main.
+  const barW = tower.visualRadius * 2;
   const barH = isMain ? 12 : 11;
   const barX = tower.x - barW / 2;
   // The player's towers keep their bar on the bottom edge. The enemy's towers
   // show their bar on the top edge, as seen from the player's side.
   const barY =
     tower.team === 'player'
-      ? tower.y + tower.radius - barH
-      : tower.y - tower.radius;
+      ? tower.y + tower.visualRadius - barH
+      : tower.y - tower.visualRadius;
   return { barW, barH, barX, barY };
 }
 
@@ -313,34 +313,22 @@ export class ArenaScene extends Phaser.Scene {
       }
     }
 
-    // A full 3.5 x 3.5 tile white plaza is painted under each side tower. The
-    // plaza stays painted after the tower falls, so the rubble sits on the path.
-    const plazaHalf = ARENA.sideRoadHalf;
+    // A full 3.5 x 3.5 tile white plaza is painted under each side tower and a
+    // full 4.5 x 4.5 tile plaza under each main tower. The plazas stay painted
+    // after a tower falls, so the rubble sits on the path.
     for (const team of ['player', 'enemy'] as const) {
       for (const lane of ['left', 'right'] as const) {
         const pos = ARENA.towerPositions[team][lane];
-        g.fillStyle(ROAD_EDGE, 1);
-        g.fillRoundedRect(
-          pos.x - plazaHalf - 2,
-          pos.y - plazaHalf - 2,
-          plazaHalf * 2 + 4,
-          plazaHalf * 2 + 4,
-          8,
-        );
-        g.fillStyle(ROAD, 1);
-        g.fillRoundedRect(
-          pos.x - plazaHalf,
-          pos.y - plazaHalf,
-          plazaHalf * 2,
-          plazaHalf * 2,
-          6,
-        );
+        this.drawPlaza(g, pos.x, pos.y, ARENA.sideRoadHalf);
       }
+      const main = ARENA.towerPositions[team].main;
+      this.drawPlaza(g, main.x, main.y, ARENA.mainRoadHalf);
     }
 
-    // Visible white lane roads: they turn 90 degrees where the side tower
-    // center column meets the main tower center row and run straight through
-    // the plaza under each side tower.
+    // Visible white lane roads: they leave each main tower on the second tile
+    // row from its top edge, turn 90 degrees where the side tower center
+    // column meets that row and run straight through the plaza under each side
+    // tower.
     for (const lane of ['left', 'right'] as const) {
       const route = laneRoutePath(lane);
       this.drawRoad(
@@ -360,6 +348,19 @@ export class ArenaScene extends Phaser.Scene {
       g.lineStyle(1.2, GRID_LINE, 0.22);
       g.lineBetween(0, y, W, y);
     }
+  }
+
+  /** White lane plaza with a darker edge, centered on a tower. */
+  private drawPlaza(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    half: number,
+  ): void {
+    g.fillStyle(ROAD_EDGE, 1);
+    g.fillRoundedRect(x - half - 2, y - half - 2, half * 2 + 4, half * 2 + 4, 8);
+    g.fillStyle(ROAD, 1);
+    g.fillRoundedRect(x - half, y - half, half * 2, half * 2, 6);
   }
 
   /**
@@ -449,15 +450,16 @@ export class ArenaScene extends Phaser.Scene {
       }
     }
 
-    // Small rocks block the four grid corners and four riverside corners.
-    for (const rock of ARENA.cornerRocks) {
-      this.drawCornerRock(g, rock.x, rock.y);
+    // Small rocks block the grid corners, the riverside corners and both back
+    // rows behind the main towers.
+    for (const rock of ARENA.rocks) {
+      this.drawRock(g, rock.x, rock.y);
     }
   }
 
-  /** Small boulder sitting on one grid corner, drawn from above. */
-  private drawCornerRock(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
-    const r = ARENA.cornerRockHalf;
+  /** Small boulder blocking one tile, drawn from above. */
+  private drawRock(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
+    const r = ARENA.rockHalf;
     g.fillStyle(0x0b2a45, 0.3);
     g.fillEllipse(x + 2, y + r * 0.62, r * 2.1, r * 0.75);
     fillPoly(
@@ -795,7 +797,7 @@ export class ArenaScene extends Phaser.Scene {
       return;
     }
 
-    const radius = card.building?.radius ?? card.unit?.radius ?? tile * 0.75;
+    const radius = card.building?.radius ?? card.unit?.visualRadius ?? tile * 0.75;
     if (!valid) {
       g.lineStyle(2.5, 0xdc2626, 0.9);
       g.strokeCircle(hx, hy, radius + 6);
@@ -832,7 +834,8 @@ export class ArenaScene extends Phaser.Scene {
     const isMain = tower.slot === 'main';
     const x = tower.x;
     const y = tower.y;
-    const r = tower.radius;
+    // The tower asset keeps its size; tower.radius is the smaller hit box.
+    const r = tower.visualRadius;
     const flash = tower.hitFlash > 0 ? clamp(tower.hitFlash / 0.16, 0, 1) : 0;
 
     // Shadow.
@@ -935,7 +938,7 @@ export class ArenaScene extends Phaser.Scene {
   private drawRubble(g: Phaser.GameObjects.Graphics, tower: TowerEntity): void {
     const x = tower.x;
     const y = tower.y;
-    const r = tower.radius;
+    const r = tower.visualRadius;
     const p = TEAM_PALETTES[tower.team];
     const isMain = tower.slot === 'main';
 
@@ -1105,9 +1108,33 @@ export class ArenaScene extends Phaser.Scene {
         sprite = this.add.image(unit.x, unit.y, key).setDepth(9);
         this.unitSprites.set(unit.id, sprite);
       }
-      const r = unit.radius;
+      const r = unit.visualRadius;
       const height = unit.isBuilding ? r * 2.9 : r * 2.65;
-      sprite.setDisplaySize(height * 0.75, height);
+      // Squash the card art on the contact side as hit boxes touch, so the full
+      // size art meets instead of overlapping.
+      let squashX = 1;
+      let squashY = 1;
+      if (!unit.isBuilding) {
+        let worst = 0;
+        let sideHit = true;
+        for (const other of this.engine.units) {
+          if (other === unit || other.health <= 0) continue;
+          const dx = other.x - unit.x;
+          const dy = other.y - unit.y;
+          const dist = Math.hypot(dx, dy);
+          const art = unit.visualRadius + other.visualRadius;
+          if (dist >= art || dist < 1e-6) continue;
+          const touch = unit.radius + other.radius;
+          const squeeze = clamp((art - dist) / Math.max(1e-6, art - touch), 0, 1) * 0.3;
+          if (squeeze > worst) {
+            worst = squeeze;
+            sideHit = Math.abs(dx) >= Math.abs(dy);
+          }
+        }
+        if (sideHit) squashX = 1 - worst;
+        else squashY = 1 - worst;
+      }
+      sprite.setDisplaySize(height * 0.75 * squashX, height * squashY);
       sprite.setPosition(unit.x, unit.y - r * 0.18);
       sprite.setFlipX(!unit.isBuilding && unit.facingX < -0.15);
       if (unit.hitFlash > 0) sprite.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
@@ -1130,7 +1157,10 @@ export class ArenaScene extends Phaser.Scene {
     const bodyColor = colorNumber(getCard(unit.cardId).color);
     const x = unit.x;
     const y = unit.y;
-    const r = unit.radius;
+    // The card art keeps its asset size; the hit box is smaller, so art squishes
+    // together on the sides when bodies touch.
+    const r = unit.visualRadius;
+    const hit = unit.radius;
     const fx = unit.facingX || 0;
     const fy = unit.facingY || (unit.team === 'player' ? -1 : 1);
 
@@ -1147,11 +1177,11 @@ export class ArenaScene extends Phaser.Scene {
       g.strokeCircle(x, y, r + 10 + pulse * 20);
     }
 
-    // Visible hit box: a team-colored ring around the unit's footprint.
+    // Visible hit box: a team-colored ring around the smaller body.
     over.lineStyle(4.5, 0x0b2a45, 0.85);
-    over.strokeCircle(x, y, r + 1.5);
+    over.strokeCircle(x, y, hit + 1.5);
     over.lineStyle(2.4, unit.team === 'player' ? 0x2563eb : 0xdc2626, 1);
-    over.strokeCircle(x, y, r + 0.5);
+    over.strokeCircle(x, y, hit + 0.5);
     if (unit.attackFlash > 0 && !unit.isBuilding) {
       const alpha = clamp(unit.attackFlash / 0.18, 0, 1);
       if (unit.range >= ARENA.rangedAttackMin) {

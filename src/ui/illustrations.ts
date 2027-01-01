@@ -65,7 +65,7 @@ function mapTower(cx: number, cy: number, half: number, team: Team, isMain: bool
 
 /** Small rock that blocks one grid corner on the menu map. */
 function mapRock(cx: number, cy: number): string {
-  const r = ARENA.cornerRockHalf;
+  const r = ARENA.rockHalf;
   return `
     <g>
       <ellipse cx="${cx + 2}" cy="${cy + r * 0.62}" rx="${r * 1.05}" ry="${r * 0.38}" fill="#0b2a45" opacity=".3"/>
@@ -79,10 +79,13 @@ function mapRock(cx: number, cy: number): string {
  * Arena preview on the battle menu. It uses the same geometry and colors as
  * the in-game arena: 18 x 32 checkerboard tile grid (light blue and slightly
  * darker blue), even dark blue grid lines, river rows 15-16, two 1.5 tile wide
- * bridges at columns 3.5 and 14.5, 3 x 3 side towers 6 tiles from the river,
- * 4 x 4 main towers 1 tile from the top and bottom edges, eight rocks (four
- * grid corners and four riverside corners), and the white 90 degree lane
- * roads with a 3.5 x 3.5 tile plaza under each side tower.
+ * bridges at columns 3.5 and 14.5, 3 x 3 side towers 7 tiles from the river
+ * with 6.5 tile range, 4 x 4 main tower assets 1 tile from the top and bottom
+ * edges (3.5 x 3.5 tile hit box), rocks on the four grid corners, four
+ * riverside corners and both back rows (the 6 centre tiles right behind each
+ * main tower stay open), and the white 90 degree lane roads from the second
+ * tile row of each main tower through a 3.5 x 3.5 tile plaza under each side
+ * tower, with a 4.5 x 4.5 tile plaza under each main tower.
  */
 export function arenaMapSvg(): string {
   const W = ARENA.width;
@@ -102,19 +105,19 @@ export function arenaMapSvg(): string {
     }
   }
 
-  // A full 3.5 x 3.5 tile white plaza is painted under each side tower.
-  const plazaHalf = ARENA.sideRoadHalf;
+  // White plazas: 3.5 x 3.5 tiles under each side tower and 4.5 x 4.5 tiles
+  // under each main tower.
+  const plaza = (x: number, y: number, half: number): string =>
+    `<rect x="${x - half - 2}" y="${y - half - 2}" width="${half * 2 + 4}" height="${half * 2 + 4}" rx="6" fill="${ROAD_EDGE}"/>` +
+    `<rect x="${x - half}" y="${y - half}" width="${half * 2}" height="${half * 2}" rx="4" fill="${ROAD}"/>`;
   const plazas: string[] = [];
   for (const team of ['enemy', 'player'] as Team[]) {
     for (const lane of ['left', 'right'] as const) {
       const pos = ARENA.towerPositions[team][lane];
-      plazas.push(
-        `<rect x="${pos.x - plazaHalf - 2}" y="${pos.y - plazaHalf - 2}" width="${plazaHalf * 2 + 4}" height="${plazaHalf * 2 + 4}" rx="6" fill="${ROAD_EDGE}"/>`,
-      );
-      plazas.push(
-        `<rect x="${pos.x - plazaHalf}" y="${pos.y - plazaHalf}" width="${plazaHalf * 2}" height="${plazaHalf * 2}" rx="4" fill="${ROAD}"/>`,
-      );
+      plazas.push(plaza(pos.x, pos.y, ARENA.sideRoadHalf));
     }
+    const main = ARENA.towerPositions[team].main;
+    plazas.push(plaza(main.x, main.y, ARENA.mainRoadHalf));
   }
 
   // Roads follow the same lane route the units walk.
@@ -165,13 +168,15 @@ export function arenaMapSvg(): string {
     })
     .join('');
 
-  // Small rocks block the four grid corners and the four riverside corners.
-  const rocks = ARENA.cornerRocks.map((rock) => mapRock(rock.x, rock.y)).join('');
+  // Small rocks block the grid corners, the riverside corners and both back
+  // rows behind the main towers.
+  const rocks = ARENA.rocks.map((rock) => mapRock(rock.x, rock.y)).join('');
 
-  // Towers: side towers are 3 x 3, main towers are 4 x 4, 1 tile from the edge.
-  // Each side tower stands over a 3.5 x 3.5 tile square of the white lane road.
-  const sideHalf = TOWERS.side.radius;
-  const mainHalf = TOWERS.main.radius;
+  // Towers: side towers are 3 x 3, main tower assets are 4 x 4, 1 tile from the
+  // edge. Each side tower stands over a 3.5 x 3.5 tile plaza and each main
+  // tower over a 4.5 x 4.5 tile plaza.
+  const sideHalf = TOWERS.side.visualRadius;
+  const mainHalf = TOWERS.main.visualRadius;
   const towers: string[] = [];
   for (const team of ['enemy', 'player'] as Team[]) {
     const tp = ARENA.towerPositions[team];
@@ -191,7 +196,7 @@ export function arenaMapSvg(): string {
   };
 
   return `
-  <svg class="arena-map" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Arena map: light blue and slightly darker blue checkerboard 18 by 32 tile field with even dark blue grid lines. Your blue towers are at the bottom and Vex's red towers are at the top. Each side has one 4 by 4 main tower and two 3 by 3 side towers on the lanes. A river crosses the middle with two 1.5 tile wide bridges at the left and right lanes. Small rocks block the four grid corners and the four corners next to the river. A white road runs from each main tower to a 3.5 by 3.5 tile plaza under each side tower and on to the bridge and the other side.">
+  <svg class="arena-map" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Arena map: light blue and slightly darker blue checkerboard 18 by 32 tile field with even dark blue grid lines. Your blue towers are at the bottom and Vex's red towers are at the top. Each side has one 4 by 4 main tower and two 3 by 3 side towers on the lanes. A river crosses the middle with two 1.5 tile wide bridges at the left and right lanes. Small rocks block the four grid corners, the four corners next to the river and the rows behind both main towers, leaving 6 tiles open right behind each main tower. A white road runs from the second tile row of each main tower to a 3.5 by 3.5 tile plaza under each side tower and on to the bridge and the other side, with a 4.5 by 4.5 tile plaza under each main tower.">
     <g>${checkerParts.join('')}</g>
     <g>${plazas.join('')}</g>
     <g>${roads.join('')}</g>

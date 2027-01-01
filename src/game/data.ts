@@ -30,7 +30,12 @@ export interface UnitConfig {
   range: number;
   /** Movement speed in arena pixels per second. */
   speed: number;
-  /** Body radius in arena pixels. */
+  /** Asset radius in arena pixels, used to draw the unit. */
+  visualRadius: number;
+  /**
+   * Body (hit box) radius in arena pixels. It is smaller than visualRadius, so
+   * the card art overlaps a little on the sides when two bodies touch.
+   */
   radius: number;
   /**
    * Body mass. In a collision the lighter body moves more; a heavy unit pushes
@@ -93,6 +98,9 @@ export interface CardDefinition {
 /** Arena pixels per tile. */
 export const TILE = 32;
 
+/** Unit hit box (body) radius as a share of the unit asset radius. */
+export const UNIT_HITBOX_SCALE = 0.7;
+
 export const GRID = {
   cols: 18,
   rows: 32,
@@ -113,6 +121,9 @@ export function formatTiles(pixels: number): string {
   const text = Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/0$/, '');
   return `${text} tile${value === 1 ? '' : 's'}`;
 }
+
+/** Columns that hold a back-row rock: the 6 tiles behind each main tower (columns 6-11) stay open. */
+const BACK_ROW_ROCK_COLS = [1, 2, 3, 4, 5, 12, 13, 14, 15, 16] as const;
 
 export const ARENA = {
   width: GRID_W,
@@ -152,11 +163,18 @@ export const ARENA = {
    */
   sideRoadHalf: tiles(1.75),
   /**
-   * Centers of the eight small rocks: one blocks each of the four grid
-   * corners, and one sits in each riverside corner of both halves (left and
-   * right edge, just next to the river).
+   * Half-size of the white lane plaza square (4.5 x 4.5 tiles) painted under
+   * each main tower. The plaza stays painted after the tower falls.
    */
-  cornerRocks: [
+  mainRoadHalf: tiles(2.25),
+  /**
+   * Centers of the small rocks: four on the grid corners, four on the riverside
+   * corners (left and right edge, just next to the river) and twenty on the
+   * back rows (row 0 behind the enemy main tower and row 31 behind the player
+   * main tower). Columns 6-11 on each back row stay open, so 6 tiles right
+   * behind every main tower can hold a unit.
+   */
+  rocks: [
     { x: tiles(0.5), y: tiles(0.5) },
     { x: GRID_W - tiles(0.5), y: tiles(0.5) },
     { x: tiles(0.5), y: GRID_H - tiles(0.5) },
@@ -166,28 +184,33 @@ export const ARENA = {
     { x: GRID_W - tiles(0.5), y: tiles(14.5) },
     { x: tiles(0.5), y: tiles(17.5) },
     { x: GRID_W - tiles(0.5), y: tiles(17.5) },
+    // Back rows behind both main towers.
+    ...BACK_ROW_ROCK_COLS.map((col) => ({ x: tiles(col + 0.5), y: tiles(0.5) })),
+    ...BACK_ROW_ROCK_COLS.map((col) => ({ x: tiles(col + 0.5), y: GRID_H - tiles(0.5) })),
   ],
   /** Half-size of a rock body. */
-  cornerRockHalf: tiles(0.42),
+  rockHalf: tiles(0.42),
   /** Edge-to-edge gap at which a unit right next to an enemy unit switches to it. */
   closeCombatGap: tiles(0.75),
   /**
    * Side towers are 3 x 3 tiles, line up with the bridges (columns 3.5 and
    * 14.5) and stay 2 tiles from the left and right edges (columns 2-4 and
-   * 13-15). They sit on rows 6-8 (enemy) and 23-25 (player): 6 tiles clear of
-   * the river, so their 5.5 tile range cannot reach the bridge, and 1 tile
-   * clear of the main tower. Main towers are 4 x 4 tiles on column 9: rows
-   * 1-4 (enemy) and 27-30 (player), 1 tile away from the top and bottom edges.
+   * 13-15). They sit on rows 5-7 (enemy) and 24-26 (player): 7 tiles clear of
+   * the river, so their 6.5 tile range cannot reach the bridge, and their
+   * asset edge touches the main tower. Main towers are 4 x 4 assets on column
+   * 9: rows 1-4 (enemy) and 27-30 (player), 1 tile away from the top and
+   * bottom edges. The main tower hit box is 3.5 x 3.5 tiles while the asset
+   * stays 4 x 4 tiles.
    */
   towerPositions: {
     player: {
-      left: { x: tiles(3.5), y: tiles(24.5) },
-      right: { x: tiles(14.5), y: tiles(24.5) },
+      left: { x: tiles(3.5), y: tiles(25.5) },
+      right: { x: tiles(14.5), y: tiles(25.5) },
       main: { x: tiles(9), y: tiles(29) },
     },
     enemy: {
-      left: { x: tiles(3.5), y: tiles(7.5) },
-      right: { x: tiles(14.5), y: tiles(7.5) },
+      left: { x: tiles(3.5), y: tiles(6.5) },
+      right: { x: tiles(14.5), y: tiles(6.5) },
       main: { x: tiles(9), y: tiles(3) },
     },
   },
@@ -201,11 +224,13 @@ export const TOWERS = {
     health: 2000,
     damage: 58,
     hitSpeed: 1.6,
-    range: tiles(5.5),
+    range: tiles(6.5),
     /** Square footprint in tiles. */
     sizeTiles: 3,
-    /** Half of the 3 x 3 footprint: the tower body and the health bar width. */
+    /** Half of the 3 x 3 footprint: the tower hit box. */
     radius: tiles(1.5),
+    /** Half of the 3 x 3 asset: used to draw the tower and its health bar. */
+    visualRadius: tiles(1.5),
   },
   main: {
     name: 'Main Tower',
@@ -213,10 +238,12 @@ export const TOWERS = {
     damage: 42,
     hitSpeed: 2,
     range: tiles(6),
-    /** Square footprint in tiles. */
-    sizeTiles: 4,
-    /** Half of the 4 x 4 footprint: the tower body and the health bar width. */
-    radius: tiles(2),
+    /** Square hit box footprint in tiles (smaller than the 4 x 4 asset). */
+    sizeTiles: 3.5,
+    /** Half of the 3.5 x 3.5 hit box. */
+    radius: tiles(1.75),
+    /** Half of the 4 x 4 asset: used to draw the tower and its health bar. */
+    visualRadius: tiles(2),
   },
 } as const;
 
@@ -282,7 +309,8 @@ export const CARDS: CardDefinition[] = [
       hitSpeed: 1.35,
       range: tiles(0.3),
       speed: tiles(1.7),
-      radius: tiles(0.55),
+      visualRadius: tiles(0.55),
+      radius: tiles(0.55 * UNIT_HITBOX_SCALE),
       mass: 1,
       aggroRange: tiles(5.5),
       targets: 'groundAndTowers',
@@ -304,7 +332,8 @@ export const CARDS: CardDefinition[] = [
       hitSpeed: 1.7,
       range: tiles(0.35),
       speed: tiles(1.1),
-      radius: tiles(0.7),
+      visualRadius: tiles(0.7),
+      radius: tiles(0.7 * UNIT_HITBOX_SCALE),
       mass: 2.2,
       aggroRange: tiles(5.5),
       targets: 'groundAndTowers',
@@ -326,7 +355,8 @@ export const CARDS: CardDefinition[] = [
       hitSpeed: 2,
       range: tiles(3.25),
       speed: tiles(0.95),
-      radius: tiles(0.6),
+      visualRadius: tiles(0.6),
+      radius: tiles(0.6 * UNIT_HITBOX_SCALE),
       mass: 1.2,
       aggroRange: tiles(5.5),
       targets: 'groundAndTowers',
@@ -348,7 +378,8 @@ export const CARDS: CardDefinition[] = [
       hitSpeed: 2.6,
       range: tiles(0.4),
       speed: tiles(0.6),
-      radius: tiles(0.85),
+      visualRadius: tiles(0.85),
+      radius: tiles(0.85 * UNIT_HITBOX_SCALE),
       mass: 7,
       aggroRange: tiles(5.5),
       targets: 'buildingsAndTowers',

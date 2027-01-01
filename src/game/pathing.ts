@@ -94,7 +94,9 @@ export function nextWaypoint(pos: Point, target: Point): Point {
   const bridge = bestBridgeFor(pos.x, target.x);
   const entryY = bankEntryY(fromHalf);
   const exitY = bankEntryY(goalHalf);
-  if (Math.abs(pos.x - bridge.x) > 3.5) {
+  // Stay aligned while steering around a body at the bridge entry: the
+  // tolerance is half a tile, small enough to land on the bridge deck.
+  if (Math.abs(pos.x - bridge.x) > ARENA.tile * 0.5) {
     return { x: bridge.x, y: entryY };
   }
   // Once aligned, do not step back to the entry line after crossing it.
@@ -109,10 +111,10 @@ export function isInWaterOffBridge(x: number, y: number, clearance = 0): boolean
   return !ARENA.bridges.some((bridge) => Math.abs(x - bridge.x) <= ARENA.bridgeHalfWidth - clearance);
 }
 
-/** True when a point is inside one of the eight rocks (plus an optional pad). */
-export function insideCornerRock(x: number, y: number, pad = 0): boolean {
-  return ARENA.cornerRocks.some(
-    (rock) => distanceToSquare(x, y, rock.x, rock.y, ARENA.cornerRockHalf + pad) < 1,
+/** True when a point is inside one of the rocks (plus an optional pad). */
+export function insideRock(x: number, y: number, pad = 0): boolean {
+  return ARENA.rocks.some(
+    (rock) => distanceToSquare(x, y, rock.x, rock.y, ARENA.rockHalf + pad) < 1,
   );
 }
 
@@ -136,7 +138,8 @@ export function toPlayableGround(x: number, y: number, clearance = 0): Point {
 }
 
 // ---------------------------------------------------------------------------
-// Lane roads: a 90 degree path with a 3.5 x 3.5 tile square under each side tower
+// Lane roads: a 90 degree path with a 3.5 x 3.5 tile square under each side
+// tower and a 4.5 x 4.5 tile square under each main tower
 // ---------------------------------------------------------------------------
 
 export type LaneSide = 'left' | 'right';
@@ -144,26 +147,31 @@ export type LaneSide = 'left' | 'right';
 /**
  * Forward lane route in pixels from the player main tower to the enemy main
  * tower. The road is the white path that links the bridges to the main tower.
- * It turns 90 degrees where the side tower center column meets the main tower
- * center row and runs straight through the 3.5 x 3.5 tile plaza painted under
- * each side tower.
+ * It leaves each main tower from the center of the second tile row from the
+ * top edge of the 4 x 4 asset, turns 90 degrees where the side tower center
+ * column meets that row and runs straight through the 3.5 x 3.5 tile plaza
+ * painted under each side tower.
  */
 export function laneRoutePath(lane: LaneSide): Point[] {
   const laneX = lane === 'left' ? ARENA.bridges[0].x : ARENA.bridges[1].x;
-  const mainHalf = TOWERS.main.radius;
+  const mainHalf = TOWERS.main.visualRadius;
   const playerMain = ARENA.towerPositions.player.main;
   const enemyMain = ARENA.towerPositions.enemy.main;
   const mainEdge = (mainX: number) => (lane === 'left' ? mainX - mainHalf : mainX + mainHalf);
   const playerBankY = ARENA.riverBottom + ARENA.bankInset;
   const enemyBankY = ARENA.riverTop - ARENA.bankInset;
+  // Second tile row from the top edge of each 4 x 4 main tower asset.
+  const pathRow = ARENA.tile * 0.5;
+  const playerPathY = playerMain.y - pathRow;
+  const enemyPathY = enemyMain.y - pathRow;
 
   return [
-    { x: mainEdge(playerMain.x), y: playerMain.y },
-    { x: laneX, y: playerMain.y },
+    { x: mainEdge(playerMain.x), y: playerPathY },
+    { x: laneX, y: playerPathY },
     { x: laneX, y: playerBankY },
     { x: laneX, y: enemyBankY },
-    { x: laneX, y: enemyMain.y },
-    { x: mainEdge(enemyMain.x), y: enemyMain.y },
+    { x: laneX, y: enemyPathY },
+    { x: mainEdge(enemyMain.x), y: enemyPathY },
   ];
 }
 

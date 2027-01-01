@@ -21,7 +21,7 @@ import {
   clamp,
   distance,
   distanceToSquare,
-  insideCornerRock,
+  insideRock,
   isInWaterOffBridge,
   nextWaypoint,
   segmentHitsSquare,
@@ -44,8 +44,10 @@ export interface UnitEntity {
   kind: EntityKind;
   x: number;
   y: number;
-  /** Body radius in pixels. */
+  /** Body (hit box) radius in pixels. */
   radius: number;
+  /** Asset radius in pixels, used to draw the card character and its ring. */
+  visualRadius: number;
   /** Body mass: in a collision the lighter body moves more. */
   mass: number;
   health: number;
@@ -80,7 +82,10 @@ export interface TowerEntity {
   slot: TowerSlot;
   x: number;
   y: number;
+  /** Hit box half-size in pixels. */
   radius: number;
+  /** Asset half-size in pixels, used for drawing and the health bar. */
+  visualRadius: number;
   health: number;
   maxHealth: number;
   damage: number;
@@ -394,6 +399,7 @@ export class MatchEngine {
           x: pos.x,
           y: pos.y,
           radius: cfg.radius,
+          visualRadius: cfg.visualRadius,
           health: cfg.health,
           maxHealth: cfg.health,
           damage: cfg.damage,
@@ -509,7 +515,7 @@ export class MatchEngine {
       if (tower.health <= 0) continue;
       if (distanceToSquare(x, y, tower.x, tower.y, tower.radius) < tileHalf - 0.01) return false;
     }
-    for (const rock of ARENA.cornerRocks) {
+    for (const rock of ARENA.rocks) {
       if (distanceToSquare(x, y, rock.x, rock.y, tileHalf) < tileHalf - 0.01) return false;
     }
     for (const unit of this.units) {
@@ -541,6 +547,7 @@ export class MatchEngine {
       kind: cfg.kind,
       x,
       y,
+      visualRadius: cfg.visualRadius,
       radius: cfg.radius,
       health: cfg.health,
       maxHealth: cfg.health,
@@ -574,7 +581,8 @@ export class MatchEngine {
       unitId: unit.id,
       x: unit.x,
       y: unit.y,
-      radius: unit.radius,
+      // FX size follows the asset, not the smaller hit box.
+      radius: unit.visualRadius,
     });
     return unit;
   }
@@ -590,6 +598,7 @@ export class MatchEngine {
       kind: 'totem',
       x,
       y,
+      visualRadius: cfg.radius,
       radius: cfg.radius,
       mass: 60,
       health: cfg.health,
@@ -623,7 +632,7 @@ export class MatchEngine {
       unitId: totem.id,
       x: totem.x,
       y: totem.y,
-      radius: totem.radius,
+      radius: totem.visualRadius,
     });
     return totem;
   }
@@ -801,7 +810,7 @@ export class MatchEngine {
       if (px < b.left + radius || px > b.right - radius) return true;
       if (py < b.top + radius || py > b.bottom - radius) return true;
       if (isInWaterOffBridge(px, py)) return true;
-      if (insideCornerRock(px, py, radius)) return true;
+      if (insideRock(px, py, radius)) return true;
       for (const tower of this.towers) {
         if (tower.health <= 0) continue;
         if (distanceToSquare(px, py, tower.x, tower.y, tower.radius) < radius) return true;
@@ -1016,7 +1025,7 @@ export class MatchEngine {
   private isWalkablePoint(x: number, y: number): boolean {
     const b = ARENA.bounds;
     if (x < b.left || x > b.right || y < b.top || y > b.bottom) return false;
-    if (insideCornerRock(x, y, ARENA.tile * 0.15)) return false;
+    if (insideRock(x, y, ARENA.tile * 0.15)) return false;
     return !isInWaterOffBridge(x, y);
   }
 
@@ -1040,8 +1049,12 @@ export class MatchEngine {
       return distance(cx, cy, tx, ty);
     }
     let best = Number.POSITIVE_INFINITY;
-    for (const nx of [tower.x - half, tower.x + half]) {
-      for (const ny of [tower.y - half, tower.y + half]) {
+    for (const rawNx of [tower.x - half, tower.x + half]) {
+      for (const rawNy of [tower.y - half, tower.y + half]) {
+        // Keep a corner inside the arena, so units behind a tower near the edge
+        // still get a walkable corner to route around.
+        const nx = clamp(rawNx, ARENA.bounds.left, ARENA.bounds.right);
+        const ny = clamp(rawNy, ARENA.bounds.top, ARENA.bounds.bottom);
         if (distance(cx, cy, nx, ny) < 1) continue;
         if (!this.isWalkablePoint(nx, ny)) continue;
         if (segmentHitsSquare(cx, cy, nx, ny, tower.x, tower.y, contact)) continue;
@@ -1090,8 +1103,12 @@ export class MatchEngine {
         // line ahead actually enters the tower footprint.
         const blockHalf = pressed ? tower.radius : contact;
         if (!segmentHitsSquare(unit.x, unit.y, tx, ty, tower.x, tower.y, blockHalf)) continue;
-        for (const cx of [tower.x - half, tower.x + half]) {
-          for (const cy of [tower.y - half, tower.y + half]) {
+        for (const rawCx of [tower.x - half, tower.x + half]) {
+          for (const rawCy of [tower.y - half, tower.y + half]) {
+            // Keep a corner inside the arena, so a unit behind a tower near the
+            // top or bottom edge can aim straight for the tower's side corner.
+            const cx = clamp(rawCx, ARENA.bounds.left, ARENA.bounds.right);
+            const cy = clamp(rawCy, ARENA.bounds.top, ARENA.bounds.bottom);
             if (!this.isWalkablePoint(cx, cy)) continue;
             // The corner the unit already stands on is no steering target.
             if (distance(unit.x, unit.y, cx, cy) < 1) continue;
@@ -1277,8 +1294,8 @@ export class MatchEngine {
           if (tower.health <= 0) continue;
           this.pushOutOfSquare(body, tower.x, tower.y, tower.radius);
         }
-        for (const rock of ARENA.cornerRocks) {
-          this.pushOutOfSquare(body, rock.x, rock.y, ARENA.cornerRockHalf);
+        for (const rock of ARENA.rocks) {
+          this.pushOutOfSquare(body, rock.x, rock.y, ARENA.rockHalf);
         }
         this.keepOnGround(body);
       }
@@ -1663,7 +1680,7 @@ export class MatchEngine {
         unitId: unit.id,
         x: unit.x,
         y: unit.y,
-        radius: unit.radius,
+        radius: unit.visualRadius,
       });
     }
   }
