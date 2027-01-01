@@ -5,6 +5,7 @@ import {
   MATCH,
   OPPONENT,
   TOWERS,
+  UNIT_ATTACK_FLASH,
   getCard,
   getUnitConfig,
   isCompleteDeck,
@@ -91,6 +92,8 @@ export interface TowerEntity {
   damage: number;
   hitSpeed: number;
   range: number;
+  /** Ref id of the current target, kept until it dies or leaves range. */
+  targetId: string | null;
   attackCooldown: number;
   hitFlash: number;
   attackFlash: number;
@@ -243,6 +246,9 @@ interface ResolvedTarget {
   y: number;
   radius: number;
 }
+
+/** Position and team shared by units and towers when they pick a target. */
+type TargetingBody = Pick<UnitEntity, 'team' | 'x' | 'y' | 'radius'>;
 
 const OTHER_TEAM: Record<Team, Team> = { player: 'enemy', enemy: 'player' };
 const TICK_CHUNK = 0.05;
@@ -405,6 +411,7 @@ export class MatchEngine {
           damage: cfg.damage,
           hitSpeed: cfg.hitSpeed,
           range: cfg.range,
+          targetId: null,
           attackCooldown: 0.4,
           hitFlash: 0,
           attackFlash: 0,
@@ -910,7 +917,7 @@ export class MatchEngine {
             unit.targetId = target.refId;
           }
         } else {
-          const close = this.closeEnemyUnit(unit);
+          const close = this.closeEnemyUnit(unit, unit.buildingOnly);
           if (close && target.refId !== `u:${close.id}`) {
             target = this.unitTarget(close);
             unit.targetId = target.refId;
@@ -956,7 +963,7 @@ export class MatchEngine {
         }
         if (unit.attackCooldown <= 0) {
           unit.attackCooldown = unit.hitSpeed;
-          unit.attackFlash = 0.18;
+          unit.attackFlash = UNIT_ATTACK_FLASH;
           this.emit({
             type: 'unit-attack',
             team: unit.team,
@@ -1373,9 +1380,9 @@ export class MatchEngine {
    * null. A unit switches to it even when it already locked onto a tower or a
    * farther unit. Shellback Brute ignores units; totems are handled separately.
    */
-  private closeEnemyUnit(unit: UnitEntity): UnitEntity | null {
-    if (unit.buildingOnly) return null;
-    const enemyTeam = otherTeam(unit.team);
+  private closeEnemyUnit(body: TargetingBody, buildingOnly = false): UnitEntity | null {
+    if (buildingOnly) return null;
+    const enemyTeam = otherTeam(body.team);
     let best: UnitEntity | null = null;
     let bestGap = Number.POSITIVE_INFINITY;
     for (const candidate of this.units) {
@@ -1383,7 +1390,7 @@ export class MatchEngine {
         continue;
       }
       const gap =
-        distance(unit.x, unit.y, candidate.x, candidate.y) - unit.radius - candidate.radius;
+        distance(body.x, body.y, candidate.x, candidate.y) - body.radius - candidate.radius;
       if (gap > ARENA.closeCombatGap) continue;
       if (gap < bestGap) {
         best = candidate;
@@ -1425,15 +1432,15 @@ export class MatchEngine {
   }
 
   /** Nearest enemy Decoy Totem whose distraction range covers this unit, or null. */
-  private totemInRange(unit: UnitEntity): UnitEntity | null {
-    const enemyTeam = otherTeam(unit.team);
+  private totemInRange(body: TargetingBody): UnitEntity | null {
+    const enemyTeam = otherTeam(body.team);
     let best: UnitEntity | null = null;
     let bestDistance = Number.POSITIVE_INFINITY;
     for (const candidate of this.units) {
       if (candidate.team !== enemyTeam || candidate.health <= 0 || candidate.kind !== 'totem') {
         continue;
       }
-      const d = distance(unit.x, unit.y, candidate.x, candidate.y);
+      const d = distance(body.x, body.y, candidate.x, candidate.y);
       if (d > candidate.distractionRange) continue;
       if (d < bestDistance) {
         best = candidate;
@@ -1450,17 +1457,17 @@ export class MatchEngine {
    * unit next to a tower does not walk away to a farther totem.
    */
   private totemBeatsTarget(
-    unit: UnitEntity,
+    body: TargetingBody,
     totem: UnitEntity,
     target: ResolvedTarget | null,
   ): boolean {
     if (!target) return true;
     if (target.refId === `u:${totem.id}`) return true;
-    const totemGap = distance(unit.x, unit.y, totem.x, totem.y) - totem.radius - unit.radius;
+    const totemGap = distance(body.x, body.y, totem.x, totem.y) - totem.radius - body.radius;
     const targetGap =
       target.kind === 'tower'
-        ? distanceToSquare(unit.x, unit.y, target.x, target.y, target.radius) - unit.radius
-        : distance(unit.x, unit.y, target.x, target.y) - target.radius - unit.radius;
+        ? distanceToSquare(body.x, body.y, target.x, target.y, target.radius) - body.radius
+        : distance(body.x, body.y, target.x, target.y) - target.radius - body.radius;
     return totemGap < targetGap;
   }
 
@@ -1548,6 +1555,54 @@ export class MatchEngine {
   // Towers
   // ---------------------------------------------------------------------------
 
+  /** True when a unit target is inside the tower's range (edge to edge). */
+  private towerTargetInRange(tower: TowerEntity, target: ResolvedTarget): boolean {
+    if (target.kind !== 'unit') return false;
+    const other = target.entity as UnitEntity;
+    return (
+      distance(tower.x, tower.y, other.x, other.y) <= tower.range + other.radius
+    );
+  }
+
+  /** Picks a target for a tower with the same rules a unit uses. */
+  private chooseTowerTarget(tower: TowerEntity): ResolvedTarget | null {
+    const enemyTeam = otherTeam(tower.team);
+    let bestUnit: UnitEntity | null = null;
+    let bestUnitDistance = Number.POSITIVE_INFINITY;
+    let bestBuilding: UnitEntity | null = null;
+    let bestBuildingDistance = Number.POSITIVE_INFINITY;
+
+    for (const candidate of this.units) {
+      if (candidate.team !== enemyTeam || candidate.health <= 0) continue;
+      const d = distance(tower.x, tower.y, candidate.x, candidate.y);
+      if (d > tower.range + candidate.radius) continue;
+      // Buildings, Decoy Totems included, are chosen last; the totem pull rule
+      // below still moves the tower onto a totem that is closer than the
+      // chosen target, the same as for a unit.
+      if (candidate.isBuilding) {
+        if (d < bestBuildingDistance) {
+          bestBuilding = candidate;
+          bestBuildingDistance = d;
+        }
+      } else if (d < bestUnitDistance) {
+        bestUnit = candidate;
+        bestUnitDistance = d;
+      }
+    }
+
+    // Towers defend against fighting units first and only then hit buildings.
+    const seen = bestUnit
+      ? this.unitTarget(bestUnit)
+      : bestBuilding
+        ? this.unitTarget(bestBuilding)
+        : null;
+    const bestTotem = this.totemInRange(tower);
+    if (bestTotem && this.totemBeatsTarget(tower, bestTotem, seen)) {
+      return this.unitTarget(bestTotem);
+    }
+    return seen;
+  }
+
   private updateTowers(h: number): void {
     for (const tower of this.towers) {
       tower.hitFlash = Math.max(0, tower.hitFlash - h);
@@ -1555,28 +1610,29 @@ export class MatchEngine {
       if (tower.attackCooldown > 0) tower.attackCooldown -= h;
       if (tower.health <= 0 || !this.isTowerAwake(tower)) continue;
 
-      let nearestUnit: UnitEntity | null = null;
-      let nearestUnitDistance = Number.POSITIVE_INFINITY;
-      let nearestBuilding: UnitEntity | null = null;
-      let nearestBuildingDistance = Number.POSITIVE_INFINITY;
-
-      for (const unit of this.units) {
-        if (unit.team === tower.team || unit.health <= 0) continue;
-        const d = distance(tower.x, tower.y, unit.x, unit.y);
-        if (d > tower.range + unit.radius) continue;
-        if (unit.isBuilding) {
-          if (d < nearestBuildingDistance) {
-            nearestBuilding = unit;
-            nearestBuildingDistance = d;
+      // Same target rules as a unit: keep the first target seen until it dies
+      // or leaves range, then switch to a closer Decoy Totem or to an enemy
+      // fighting unit right next to the tower.
+      let target = this.resolveTarget(tower.targetId);
+      if (target && !this.towerTargetInRange(tower, target)) target = null;
+      if (!target) {
+        target = this.chooseTowerTarget(tower);
+        tower.targetId = target ? target.refId : null;
+      } else {
+        const pull = this.totemInRange(tower);
+        if (pull && this.totemBeatsTarget(tower, pull, target)) {
+          if (target.refId !== `u:${pull.id}`) {
+            target = this.unitTarget(pull);
+            tower.targetId = target.refId;
           }
-        } else if (d < nearestUnitDistance) {
-          nearestUnit = unit;
-          nearestUnitDistance = d;
+        } else {
+          const close = this.closeEnemyUnit(tower);
+          if (close && target.refId !== `u:${close.id}`) {
+            target = this.unitTarget(close);
+            tower.targetId = target.refId;
+          }
         }
       }
-
-      // Towers defend against fighting units first and only then hit buildings.
-      const target = nearestUnit ?? nearestBuilding;
       if (!target || tower.attackCooldown > 0) continue;
 
       tower.attackCooldown = tower.hitSpeed;
@@ -1590,7 +1646,7 @@ export class MatchEngine {
         toX: target.x,
         toY: target.y,
       });
-      this.damageUnit(target, tower.damage, 'tower');
+      this.damageUnit(target.entity as UnitEntity, tower.damage, 'tower');
     }
   }
 

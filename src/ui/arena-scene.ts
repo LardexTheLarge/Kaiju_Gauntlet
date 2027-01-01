@@ -1,5 +1,12 @@
 import Phaser from 'phaser';
-import { ARENA, CARDS, getCard, type CardId, type Team } from '../game/data';
+import {
+  ARENA,
+  CARDS,
+  UNIT_ATTACK_FLASH,
+  getCard,
+  type CardId,
+  type Team,
+} from '../game/data';
 import type {
   BattleEvent,
   MatchEngine,
@@ -1110,6 +1117,16 @@ export class ArenaScene extends Phaser.Scene {
       }
       const r = unit.visualRadius;
       const height = unit.isBuilding ? r * 2.9 : r * 2.65;
+      // Attack lunge: melee units push forward and ranged units kick back
+      // briefly on each hit, so it is clear which unit is attacking.
+      let lunge = 0;
+      if (!unit.isBuilding && unit.attackFlash > 0) {
+        const t = clamp(1 - unit.attackFlash / UNIT_ATTACK_FLASH, 0, 1);
+        const swing = Math.sin(t * Math.PI);
+        lunge = unit.range >= ARENA.rangedAttackMin ? -r * 0.3 * swing : r * 0.6 * swing;
+      }
+      const dirX = unit.facingX || 0;
+      const dirY = unit.facingY || (unit.team === 'player' ? -1 : 1);
       // Squash the card art on the contact side as hit boxes touch, so the full
       // size art meets instead of overlapping.
       let squashX = 1;
@@ -1135,7 +1152,7 @@ export class ArenaScene extends Phaser.Scene {
         else squashY = 1 - worst;
       }
       sprite.setDisplaySize(height * 0.75 * squashX, height * squashY);
-      sprite.setPosition(unit.x, unit.y - r * 0.18);
+      sprite.setPosition(unit.x + dirX * lunge, unit.y - r * 0.18 + dirY * lunge);
       sprite.setFlipX(!unit.isBuilding && unit.facingX < -0.15);
       if (unit.hitFlash > 0) sprite.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
       else sprite.clearTint();
@@ -1183,7 +1200,7 @@ export class ArenaScene extends Phaser.Scene {
     over.lineStyle(2.4, unit.team === 'player' ? 0x2563eb : 0xdc2626, 1);
     over.strokeCircle(x, y, hit + 0.5);
     if (unit.attackFlash > 0 && !unit.isBuilding) {
-      const alpha = clamp(unit.attackFlash / 0.18, 0, 1);
+      const alpha = clamp(unit.attackFlash / UNIT_ATTACK_FLASH, 0, 1);
       if (unit.range >= ARENA.rangedAttackMin) {
         over.fillStyle(0xffffff, alpha * 0.8);
         over.fillCircle(x + fx * r * 0.9, y + fy * r * 0.9, 3.4);
@@ -1278,10 +1295,25 @@ export class ArenaScene extends Phaser.Scene {
         break;
       }
       case 'unit-attack': {
+        const color = colorNumber(getCard(event.cardId).color);
         if (event.ranged) {
-          const color = colorNumber(getCard(event.cardId).color);
+          // The hit spark for a ranged shot fires when the shot lands.
           this.addProjectile(event.fromX, event.fromY, event.toX, event.toY, color, 0.16, 4);
           this.addRing(event.fromX, event.fromY, 8, 18, 0.18, color, 2, 0.1);
+        } else {
+          // Melee hit: a bright spark and a small burst on the target so it is
+          // easy to see which unit just landed a hit.
+          this.addRing(event.toX, event.toY, 4, 19, 0.2, CREAM, 2.6, 0);
+          this.spawnBurst(
+            event.toX,
+            event.toY,
+            6,
+            [color, CREAM, 0xffffff],
+            45,
+            140,
+            0.3,
+            2.5,
+          );
         }
         break;
       }
@@ -1300,8 +1332,9 @@ export class ArenaScene extends Phaser.Scene {
       }
       case 'tower-attack': {
         const p = TEAM_PALETTES[event.team];
-        this.addProjectile(event.fromX, event.fromY - 32, event.toX, event.toY, p.primary, 0.14, 4.5);
-        this.addRing(event.fromX, event.fromY - 32, 10, 28, 0.2, p.light, 2, 0.1);
+        // Slightly slower and larger than a unit shot, so tower fire is easy to follow.
+        this.addProjectile(event.fromX, event.fromY - 32, event.toX, event.toY, p.primary, 0.19, 6);
+        this.addRing(event.fromX, event.fromY - 32, 12, 30, 0.24, p.light, 2.4, 0.12);
         break;
       }
       case 'tower-damaged': {
@@ -1502,7 +1535,23 @@ export class ArenaScene extends Phaser.Scene {
     }
     for (let i = this.projectiles.length - 1; i >= 0; i -= 1) {
       this.projectiles[i].age += dt;
-      if (this.projectiles[i].age >= this.projectiles[i].life) this.projectiles.splice(i, 1);
+      if (this.projectiles[i].age >= this.projectiles[i].life) {
+        const proj = this.projectiles[i];
+        this.projectiles.splice(i, 1);
+        // Hit spark on arrival, so it lands with the shot instead of at launch.
+        const big = proj.width >= 6;
+        this.addRing(proj.toX, proj.toY, big ? 5 : 3, big ? 22 : 15, 0.2, proj.color, 2.2, 0);
+        this.spawnBurst(
+          proj.toX,
+          proj.toY,
+          big ? 6 : 4,
+          [proj.color, CREAM],
+          40,
+          big ? 140 : 120,
+          0.28,
+          big ? 2.8 : 2.2,
+        );
+      }
     }
     for (let i = this.particles.length - 1; i >= 0; i -= 1) {
       const p = this.particles[i];
@@ -1560,14 +1609,16 @@ export class ArenaScene extends Phaser.Scene {
       const tailY = proj.fromY + (proj.toY - proj.fromY) * tailT;
       const alpha = 1 - Math.pow(t, 3);
 
-      g.lineStyle(proj.width + 4, proj.color, 0.22 * alpha);
+      g.lineStyle(proj.width + 5, proj.color, 0.26 * alpha);
       g.lineBetween(tailX, tailY, headX, headY);
-      g.lineStyle(proj.width, proj.color, 0.95 * alpha);
+      g.lineStyle(proj.width, proj.color, 0.98 * alpha);
       g.lineBetween(tailX, tailY, headX, headY);
-      g.fillStyle(0xffffff, 0.8 * alpha);
-      g.fillCircle(headX, headY, proj.width * 0.55);
-      g.fillStyle(proj.color, 0.28 * alpha);
-      g.fillCircle(headX, headY, proj.width * 1.6);
+      g.fillStyle(proj.color, 0.3 * alpha);
+      g.fillCircle(headX, headY, proj.width * 1.75);
+      g.lineStyle(1.6, 0xffffff, 0.6 * alpha);
+      g.strokeCircle(headX, headY, proj.width * 1.1);
+      g.fillStyle(0xffffff, 0.92 * alpha);
+      g.fillCircle(headX, headY, proj.width * 0.7);
     }
 
     // Impact particles.

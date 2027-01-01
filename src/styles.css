@@ -126,7 +126,7 @@ dd {
   background: #24424a;
 }
 
-/* Deck tab: still scrolls with the wheel, touch or keys, but hides the bar. */
+/* Deck tab: scrolls with touch or keys, hides the bar; the mouse wheel never scrolls. */
 .app-shell[data-tab="decks"] .main {
   scrollbar-width: none;
   -ms-overflow-style: none;

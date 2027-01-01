@@ -101,6 +101,9 @@ export const TILE = 32;
 /** Unit hit box (body) radius as a share of the unit asset radius. */
 export const UNIT_HITBOX_SCALE = 0.7;
 
+/** Seconds a unit's attack animation (attackFlash) lasts. */
+export const UNIT_ATTACK_FLASH = 0.22;
+
 export const GRID = {
   cols: 18,
   rows: 32,

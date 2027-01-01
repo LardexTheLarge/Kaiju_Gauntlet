@@ -1045,6 +1045,67 @@ describe('towers, main tower and spells', () => {
     expect(calf.health).toBeCloseTo(before - TOWERS.side.damage, 5);
   });
 
+  it('gives towers the same target rules as a unit', () => {
+    const engine = makeEngine(56);
+    const side = getTower(engine, 'enemy', 'left');
+
+    // Player brute inside the enemy side tower's range locks as the first target.
+    forceHand(engine, 'player', 'shellback-brute', 10);
+    expect(engine.playCard('player', 0, 112, 560).ok).toBe(true);
+    const brute = engine.units.find((unit) => unit.team === 'player' && unit.kind === 'brute')!;
+    brute.x = 112;
+    brute.y = 360;
+    brute.speed = 0;
+    engine.step(0.05);
+    expect(side.targetId).toBe(`u:${brute.id}`);
+
+    // A closer player unit appears in range: the tower keeps its first target.
+    forceHand(engine, 'player', 'ember-hatchling', 10);
+    expect(engine.playCard('player', 0, 200, 560).ok).toBe(true);
+    const hatchling = engine.units.find(
+      (unit) => unit.team === 'player' && unit.kind === 'hatchling',
+    )!;
+    hatchling.x = 112;
+    hatchling.y = 300;
+    hatchling.speed = 0;
+    engine.step(0.05);
+    expect(side.targetId).toBe(`u:${brute.id}`);
+
+    // The locked target leaves range: the tower picks the next unit it sees.
+    brute.x = 112;
+    brute.y = 700;
+    engine.step(0.05);
+    expect(side.targetId).toBe(`u:${hatchling.id}`);
+
+    // A player unit touching the tower always pulls the tower's target onto itself.
+    hatchling.y = 360;
+    engine.step(0.05);
+    expect(side.targetId).toBe(`u:${hatchling.id}`);
+    forceHand(engine, 'player', 'ember-hatchling', 10);
+    expect(engine.playCard('player', 0, 350, 560).ok).toBe(true);
+    const closeUnit = engine.units.find(
+      (unit) => unit.team === 'player' && unit.kind === 'hatchling' && unit !== hatchling,
+    )!;
+    closeUnit.x = 112;
+    closeUnit.y = 260;
+    closeUnit.speed = 0;
+    engine.step(0.05);
+    expect(side.targetId).toBe(`u:${closeUnit.id}`);
+    closeUnit.x = 112;
+    closeUnit.y = 500;
+    engine.step(0.05);
+    expect(side.targetId).toBe(`u:${hatchling.id}`);
+
+    // A Decoy Totem closer to the tower than the locked unit pulls the tower onto itself.
+    forceHand(engine, 'player', 'decoy-totem', 10);
+    expect(engine.playCard('player', 0, 300, 560).ok).toBe(true);
+    const totem = engine.units.find((unit) => unit.kind === 'totem')!;
+    totem.x = 112;
+    totem.y = 280;
+    engine.step(0.05);
+    expect(side.targetId).toBe(`u:${totem.id}`);
+  });
+
   it('keeps side towers 7 tiles from the river so their 6.5 tile range cannot shoot onto the bridge', () => {
     const engine = makeEngine(55);
     forceHand(engine, 'player', 'ember-hatchling', 10);

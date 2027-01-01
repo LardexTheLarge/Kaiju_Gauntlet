@@ -93,7 +93,8 @@ person can test the full match loop offline. The online friend match stays the n
    blacked-out locked cards with a `?` name and a `?` Energy cost. The Towers panel under
    the Deck shows the Side Tower and Main Tower stats (health, damage, hit speed, range,
    footprint, and only the Awakens rule on the main tower) with a large blue tower badge.
-   The Deck tab scrolls with no visible scroll bar. Slot 1 is the battle deck; Slots 2–4
+   The Deck tab scrolls with touch or keys and has no visible scroll bar; the mouse wheel
+   does not scroll any tab or panel. Slot 1 is the battle deck; Slots 2–4
    are locked. Slot 1 starts empty on first run. Hovering a card shows a vertical stat list
    that follows the mouse pointer; clicking a card opens a dropdown flush under it (no gap,
    flat touching edges, seamless dark transition), the same width as the card, holding only
@@ -232,7 +233,11 @@ drawing or UI code:
   is pushed clear of the tower on spawn). Units (and the built-in opponent)
   can target the main tower only after at least one side tower falls, but spells can
   damage it at any time. A main tower that takes damage from any source wakes up and
-  shoots anything in its range; it also wakes when a side tower falls.
+  shoots anything in its range; it also wakes when a side tower falls. Towers use the
+  same target rules as a unit, with their attack range as the sight range: lock the first
+  enemy seen until it dies or leaves range, prefer fighting units over buildings, switch
+  to an enemy unit right next to the tower, and switch to a closer Decoy Totem. A tower
+  projectile is larger and slightly slower than a unit shot so it is easy to follow.
 - **Units:** every unit has a **5.5 tile sight range** from its center. Each unit's hit
   box (body) radius is 70% of its asset radius, while the card art keeps its full asset
   size; when two units touch, their art squashes (up to 30%) on the contact side so the

@@ -99,6 +99,12 @@ export class App {
   private readonly onRootFocusIn = (event: FocusEvent): void => {
     this.handleRootFocusIn(event);
   };
+  private readonly onRootWheel = (event: WheelEvent): void => {
+    // The mouse wheel never scrolls any tab, panel or interface. Ctrl or Meta
+    // wheel still zooms the page in the browser.
+    if (event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+  };
   private readonly onWindowKeyDown = (event: KeyboardEvent): void => {
     this.handleWindowKeyDown(event);
   };
@@ -117,6 +123,7 @@ export class App {
     this.root.addEventListener('pointerdown', this.onRootPointerDown);
     this.root.addEventListener('pointerleave', this.onRootPointerLeave);
     this.root.addEventListener('focusin', this.onRootFocusIn);
+    this.root.addEventListener('wheel', this.onRootWheel, { passive: false });
     window.addEventListener('pointerup', this.onWindowPointerUp);
     window.addEventListener('pointercancel', this.onWindowPointerUp);
     window.addEventListener('blur', this.onWindowBlur);
