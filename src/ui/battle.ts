@@ -89,11 +89,13 @@ export class BattleSession {
   private lastTimeText = '';
   private lastPhaseKey = '';
   private endShown = false;
+  private resultScheduled = false;
   private destroyed = false;
 
   private bannerTimer: number | null = null;
   private toastTimer: number | null = null;
   private energyPulseTimer: number | null = null;
+  private resultTimer: number | null = null;
 
   private readonly onResize = (): void => {
     this.fitArena();
@@ -464,6 +466,7 @@ export class BattleSession {
       drag.ghost = this.createGhost(getCard(cardId));
       drag.button.classList.add('is-dragging');
       this.view.classList.add('is-dragging-card');
+      this.arenaScene?.setDragging(true);
     }
 
     // Over the arena the card hides and the tile placement cursor takes over.
@@ -505,7 +508,10 @@ export class BattleSession {
     window.removeEventListener('pointermove', this.onHandPointerMove);
     window.removeEventListener('pointerup', this.onHandPointerUp);
     window.removeEventListener('pointercancel', this.onHandPointerCancel);
-    if (drag.dragging) this.arenaScene?.setDragHover(null);
+    if (drag.dragging) {
+      this.arenaScene?.setDragHover(null);
+      this.arenaScene?.setDragging(false);
+    }
     drag.ghost?.remove();
     drag.button.classList.remove('is-dragging');
     this.view.classList.remove('is-dragging-card');
@@ -692,7 +698,7 @@ export class BattleSession {
       this.updateHandStates(energy);
     }
 
-    if (engine.phase === 'ended' && !this.endShown) {
+    if (engine.phase === 'ended' && !this.endShown && !this.resultScheduled) {
       this.showResult();
     }
   }
@@ -721,7 +727,9 @@ export class BattleSession {
         break;
       }
       case 'game-over': {
-        this.showResult();
+        // On a main tower win, the losing side's remaining side towers fall
+        // first; wait a moment so they are seen before the result modal.
+        this.scheduleResult(event.reason === 'main-tower' ? 1500 : 300);
         break;
       }
       default:
@@ -777,12 +785,32 @@ export class BattleSession {
     return 'Equal tower damage.';
   }
 
+  private scheduleResult(delay: number): void {
+    if (this.endShown || this.destroyed || this.resultScheduled) return;
+    this.resultScheduled = true;
+    this.endDrag();
+    this.selectedIndex = null;
+    this.arenaScene?.setSelection(null);
+    this.handRow.classList.add('is-locked');
+    if (this.resultTimer !== null) window.clearTimeout(this.resultTimer);
+    this.resultTimer = window.setTimeout(() => {
+      this.resultTimer = null;
+      this.resultScheduled = false;
+      this.showResult();
+    }, Math.max(0, delay));
+  }
+
   private showResult(): void {
     if (this.endShown || this.destroyed) return;
     const result = this.engine.result;
     if (!result) return;
 
     this.endShown = true;
+    if (this.resultTimer !== null) {
+      window.clearTimeout(this.resultTimer);
+      this.resultTimer = null;
+    }
+    this.resultScheduled = false;
     this.endDrag();
     this.selectedIndex = null;
     this.arenaScene?.setSelection(null);
@@ -871,6 +899,7 @@ export class BattleSession {
     if (this.bannerTimer !== null) window.clearTimeout(this.bannerTimer);
     if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
     if (this.energyPulseTimer !== null) window.clearTimeout(this.energyPulseTimer);
+    if (this.resultTimer !== null) window.clearTimeout(this.resultTimer);
 
     if (this.game) {
       this.game.destroy(true);

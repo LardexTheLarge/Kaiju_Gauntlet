@@ -93,8 +93,8 @@ person can test the full match loop offline. The online friend match stays the n
    blacked-out locked cards with a `?` name and a `?` Energy cost. The Towers panel under
    the Deck shows the Side Tower and Main Tower stats (health, damage, hit speed, range,
    footprint, and only the Awakens rule on the main tower) with a large blue tower badge.
-   The Deck tab scrolls with touch or keys and has no visible scroll bar; the mouse wheel
-   does not scroll any tab or panel. Slot 1 is the battle deck; Slots 2–4
+   Every tab and panel scrolls with the mouse wheel, touch or keys, and no scroll bar is
+   shown anywhere in the UI. Slot 1 is the battle deck; Slots 2–4
    are locked. Slot 1 starts empty on first run. Hovering a card shows a vertical stat list
    that follows the mouse pointer; clicking a card opens a dropdown flush under it (no gap,
    flat touching edges, seamless dark transition), the same width as the card, holding only
@@ -218,9 +218,11 @@ drawing or UI code:
   the cursor, and the legal tiles darken while a unit or building card is selected.
   Unplaceable tiles turn transparent red only while the pointer is over a tile where the
   card cannot go, and the river keeps its normal water color; locked areas have no color
-  otherwise. An open enemy side is marked with a thin blue outline only, with no blue fill
-  that could look like the river. The canvas is the same width as the hand and Energy bar,
-  and the timer is large and has no background box.
+  otherwise. Open enemy sides are marked with one thin blue outline across the open sides
+  only, with no blue fill that could look like the river; the outline meets the river bank
+  at the bottom and has no line in the middle when both sides are open. The canvas is the
+  same width as the hand and Energy bar; the hand and Energy bar sit in a gray dock, and
+  the timer is large and has no background box.
 - **Pacing (updated December 2026):** unit names, spell names, health and damage stay the
   same, but movement, attack speed and tower attack speed are much slower. Energy gain is
   unchanged.
@@ -233,11 +235,15 @@ drawing or UI code:
   is pushed clear of the tower on spawn). Units (and the built-in opponent)
   can target the main tower only after at least one side tower falls, but spells can
   damage it at any time. A main tower that takes damage from any source wakes up and
-  shoots anything in its range; it also wakes when a side tower falls. Towers use the
-  same target rules as a unit, with their attack range as the sight range: lock the first
-  enemy seen until it dies or leaves range, prefer fighting units over buildings, switch
-  to an enemy unit right next to the tower, and switch to a closer Decoy Totem. A tower
-  projectile is larger and slightly slower than a unit shot so it is easy to follow.
+  shoots anything in its range; it also wakes when a side tower falls. A tower locks the
+  nearest enemy in its range (unit or building, with no preference) and keeps it until it
+  dies, leaves range, or a closer Decoy Totem pulls the tower onto itself. A tower never
+  switches just because an enemy unit touches it. When a main tower falls, the losing
+  side's remaining side towers fall with it before the result screen, and their full
+  health counts as tower damage for the winner, so a win with all three towers gives the
+  full 7000 damage; the result screen waits a moment so the collapsing side towers are
+  seen first. A tower projectile is larger and slightly slower than a unit shot so it is
+  easy to follow.
 - **Units:** every unit has a **5.5 tile sight range** from its center. Each unit's hit
   box (body) radius is 70% of its asset radius, while the card art keeps its full asset
   size; when two units touch, their art squashes (up to 30%) on the contact side so the
@@ -274,12 +280,18 @@ drawing or UI code:
   was placed on and only moves to the other lane when its target is there (an enemy unit
   inside its sight range, or a building a building-only unit targets). A unit locks onto
   the first thing it sees inside its sight range and keeps that target until the target
-  dies, leaves sight range, or (for the main tower) is no longer attackable. An enemy unit
-  that is right next to a unit (body gap of 0.75 tile or less) always pulls that unit's
-  target onto itself, even when the unit is locked on a tower or a farther unit. A Decoy
-  Totem changes a unit's target only when the totem is closer to the unit than the
-  current target (or the first target it would pick), so a unit next to a tower does not
-  leave for a farther totem. The lane road is only a suggestion: a unit with nothing in
+  dies, leaves sight range, or (for the main tower) is no longer attackable. A locked
+  target keeps a small extra reach (half a tile) before it is dropped, so a unit walking
+  around a tower does not lose and re-acquire the same target every step at the edge of
+  its sight range. A melee enemy unit that is right next to a unit (body gap of 0.75 tile
+  or less) pulls that unit's target onto itself, even when the unit is locked on a tower
+  or a farther unit. Ranged units keep their first target and only change it when the
+  target dies, leaves range, or a Decoy Totem pulls them. A Decoy Totem changes a unit's
+  target only when the totem is closer to the unit than the current target (or the first
+  target it would pick), so a unit next to a tower does not leave for a farther totem.
+  While a building card is dragged over a legal tile, enemy units a building there would
+  distract show a red glow on them with a `!` mark above them; the mark shows only while
+  dragging in range, not before or after the building is placed. The lane road is only a suggestion: a unit with nothing in
   sight heads straight for its next tower (its lane tower while it stands, otherwise the
   nearest targetable tower, so a unit in a newly opened area goes to the nearer remaining
   side tower before the main tower) and crosses by the bridge that keeps its walk short;
@@ -295,8 +307,11 @@ drawing or UI code:
   cannot be placed on a standing tower tile, another building or a rock.
 - **Energy:** starts at 5, max 10, 1 point every 2.8 s. It earns 2× from 2:00 remaining and
   3× during overtime. The bar has 10 light-blue segments and a decimal number on the left.
-- **Match:** 3:00 regular time + 1:00 overtime. Destroying the enemy main tower wins.
-  When overtime ends, the side with more tower damage wins; equal damage is a draw.
+- **Match:** 3:00 regular time + 1:00 overtime. Destroying the enemy main tower wins and
+  collapses the loser's remaining side towers, whose full health counts for the winner's
+  tower damage (up to 7000). The result screen waits a moment after the main tower falls so
+  the collapsing side towers are seen first. When overtime ends, the side with more tower
+  damage wins; equal damage is a draw.
 - **Deck and hand:** each match opens with 4 random cards in hand and the other 4 in a hidden
   cycle. Playing a card sends it to the back of the hidden cycle and draws the front card
   into hand. Hand and cycle always hold 4 + 4 distinct cards (all 8 cards), and the cycle

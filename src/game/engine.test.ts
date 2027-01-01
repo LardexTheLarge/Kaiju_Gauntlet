@@ -16,7 +16,7 @@ import {
   type Team,
   type TowerSlot,
 } from './data';
-import { MatchEngine } from './engine';
+import { MatchEngine, type BattleEvent } from './engine';
 import {
   arenaHalfAt,
   canPlaceCardAt,
@@ -981,6 +981,52 @@ describe('towers, main tower and spells', () => {
     expect(engine.playCard('player', 0, 288, 700)).toEqual({ ok: false, reason: 'match-ended' });
   });
 
+  it('collapses the losing side remaining side towers and awards the full 7000 tower damage', () => {
+    const engine = makeEngine(60);
+    const left = getTower(engine, 'enemy', 'left');
+    const right = getTower(engine, 'enemy', 'right');
+    const main = getTower(engine, 'enemy', 'main');
+
+    // Destroy the left side tower first.
+    for (let i = 0; i < 30 && left.health > 0; i += 1) {
+      forceHand(engine, 'player', 'meteor-call', 10);
+      expect(engine.playCard('player', 0, left.x, left.y).ok).toBe(true);
+      engine.step(1.5);
+    }
+    expect(left.health).toBe(0);
+    expect(engine.damageDealt.player).toBeCloseTo(TOWERS.side.health, 5);
+
+    // Destroy the main tower while the right side tower still stands.
+    const events: BattleEvent[] = [];
+    engine.drainEvents();
+    expect(right.health).toBe(TOWERS.side.health);
+    for (let i = 0; i < 40 && engine.phase !== 'ended'; i += 1) {
+      forceHand(engine, 'player', 'meteor-call', 10);
+      expect(engine.playCard('player', 0, main.x, main.y).ok).toBe(true);
+      engine.step(1.5);
+      events.push(...engine.drainEvents());
+    }
+
+    expect(main.health).toBe(0);
+    expect(right.health).toBe(0);
+    expect(engine.phase).toBe('ended');
+    expect(engine.result).toEqual({ winner: 'player', reason: 'main-tower' });
+    // Full damage: 2000 left + 3000 main + 2000 right.
+    expect(engine.damageDealt.player).toBeCloseTo(7000, 5);
+
+    // The remaining right side tower falls after the main tower and before game-over.
+    const mainDown = events.findIndex(
+      (event) => event.type === 'tower-destroyed' && event.slot === 'main' && event.team === 'enemy',
+    );
+    const rightDown = events.findIndex(
+      (event) => event.type === 'tower-destroyed' && event.slot === 'right' && event.team === 'enemy',
+    );
+    const gameOver = events.findIndex((event) => event.type === 'game-over');
+    expect(mainDown).toBeGreaterThanOrEqual(0);
+    expect(rightDown).toBeGreaterThan(mainDown);
+    expect(gameOver).toBeGreaterThan(rightDown);
+  });
+
   it('Rift Toss damages a small circle and drops one Ember Hatchling', () => {
     const engine = makeEngine(8);
     forceHand(engine, 'player', 'rift-toss', 10);
@@ -1045,7 +1091,7 @@ describe('towers, main tower and spells', () => {
     expect(calf.health).toBeCloseTo(before - TOWERS.side.damage, 5);
   });
 
-  it('gives towers the same target rules as a unit', () => {
+  it('locks a tower onto the first enemy in range with no unit preference and no touching switch', () => {
     const engine = makeEngine(56);
     const side = getTower(engine, 'enemy', 'left');
 
@@ -1071,28 +1117,14 @@ describe('towers, main tower and spells', () => {
     engine.step(0.05);
     expect(side.targetId).toBe(`u:${brute.id}`);
 
+    // A unit touching the tower does not pull the tower off its locked target.
+    hatchling.y = 270;
+    engine.step(0.05);
+    expect(side.targetId).toBe(`u:${brute.id}`);
+
     // The locked target leaves range: the tower picks the next unit it sees.
     brute.x = 112;
     brute.y = 700;
-    engine.step(0.05);
-    expect(side.targetId).toBe(`u:${hatchling.id}`);
-
-    // A player unit touching the tower always pulls the tower's target onto itself.
-    hatchling.y = 360;
-    engine.step(0.05);
-    expect(side.targetId).toBe(`u:${hatchling.id}`);
-    forceHand(engine, 'player', 'ember-hatchling', 10);
-    expect(engine.playCard('player', 0, 350, 560).ok).toBe(true);
-    const closeUnit = engine.units.find(
-      (unit) => unit.team === 'player' && unit.kind === 'hatchling' && unit !== hatchling,
-    )!;
-    closeUnit.x = 112;
-    closeUnit.y = 260;
-    closeUnit.speed = 0;
-    engine.step(0.05);
-    expect(side.targetId).toBe(`u:${closeUnit.id}`);
-    closeUnit.x = 112;
-    closeUnit.y = 500;
     engine.step(0.05);
     expect(side.targetId).toBe(`u:${hatchling.id}`);
 
@@ -1100,10 +1132,38 @@ describe('towers, main tower and spells', () => {
     forceHand(engine, 'player', 'decoy-totem', 10);
     expect(engine.playCard('player', 0, 300, 560).ok).toBe(true);
     const totem = engine.units.find((unit) => unit.kind === 'totem')!;
+    hatchling.y = 320;
     totem.x = 112;
     totem.y = 280;
     engine.step(0.05);
     expect(side.targetId).toBe(`u:${totem.id}`);
+  });
+
+  it('lets a tower target a building first when it is the nearest enemy in range', () => {
+    const engine = makeEngine(57);
+    const tower = getTower(engine, 'enemy', 'right');
+
+    forceHand(engine, 'player', 'decoy-totem', 10);
+    expect(engine.playCard('player', 0, 300, 560).ok).toBe(true);
+    const totem = engine.units.find((unit) => unit.kind === 'totem')!;
+    forceHand(engine, 'player', 'ember-hatchling', 10);
+    expect(engine.playCard('player', 0, 360, 560).ok).toBe(true);
+    const hatchling = engine.units.find((unit) => unit.kind === 'hatchling')!;
+
+    // Right side tower is at (464, 208). The totem is closer than the hatchling.
+    totem.x = 464;
+    totem.y = 350;
+    hatchling.x = 464;
+    hatchling.y = 420;
+    hatchling.speed = 0;
+    engine.step(0.05);
+    // The tower takes the nearest enemy, the building, even with a unit in range.
+    expect(tower.targetId).toBe(`u:${totem.id}`);
+
+    // The building falls: the tower locks the next enemy in range.
+    totem.health = 0;
+    engine.step(0.05);
+    expect(tower.targetId).toBe(`u:${hatchling.id}`);
   });
 
   it('keeps side towers 7 tiles from the river so their 6.5 tile range cannot shoot onto the bridge', () => {
@@ -1241,6 +1301,88 @@ describe('support cards', () => {
     rival.speed = 0;
     engine.step(0.05);
     expect(hero.targetId).toBe(`u:${rival.id}`);
+  });
+
+  it('keeps a ranged unit on its first target when an enemy unit touches it', () => {
+    const engine = makeEngine(58);
+    forceHand(engine, 'enemy', 'ironhide-calf', 10);
+    expect(engine.playCard('enemy', 0, 256, 320).ok).toBe(true);
+    const calf = engine.units.find((unit) => unit.team === 'enemy')!;
+    calf.x = 288;
+    calf.y = 400;
+    calf.speed = 0;
+
+    forceHand(engine, 'player', 'spore-sniper', 10);
+    expect(engine.playCard('player', 0, 288, 700).ok).toBe(true);
+    const sniper = engine.units.find((unit) => unit.kind === 'sniper')!;
+    sniper.x = 288;
+    sniper.y = 560;
+    engine.step(0.05);
+    expect(sniper.targetId).toBe(`u:${calf.id}`);
+
+    // An enemy hatchling right next to the sniper does not pull its target.
+    forceHand(engine, 'enemy', 'ember-hatchling', 10);
+    expect(engine.playCard('enemy', 0, 350, 320).ok).toBe(true);
+    const rival = engine.units.find((unit) => unit.kind === 'hatchling')!;
+    rival.x = 288;
+    rival.y = 530;
+    rival.speed = 0;
+    engine.step(0.05);
+    expect(sniper.targetId).toBe(`u:${calf.id}`);
+  });
+
+  it('does not let a ranged unit lose and re-acquire its target at sight range while walking around a tower', () => {
+    const engine = makeEngine(59, false);
+    getTower(engine, 'player', 'left').health = 0;
+    getTower(engine, 'player', 'right').health = 0;
+    const main = getTower(engine, 'player', 'main');
+    main.health = 100000;
+    main.maxHealth = 100000;
+    main.damage = 0;
+    for (const tower of engine.towers) if (tower.team === 'enemy') tower.damage = 0;
+
+    forceHand(engine, 'enemy', 'ironhide-calf', 10);
+    expect(engine.playCard('enemy', 0, 256, 320).ok).toBe(true);
+    const enemy = engine.units.find((unit) => unit.team === 'enemy')!;
+    enemy.x = 416;
+    enemy.y = 896;
+    enemy.health = 100000;
+    enemy.maxHealth = 100000;
+
+    forceHand(engine, 'player', 'spore-sniper', 10);
+    expect(engine.playCard('player', 0, 7.5 * TILE, 31.5 * TILE).ok).toBe(true);
+    const sniper = engine.units.find((unit) => unit.kind === 'sniper')!;
+    sniper.health = 100000;
+    sniper.maxHealth = 100000;
+
+    let reversals = 0;
+    let prevDx = 0;
+    let prevDy = 0;
+    let lastX = sniper.x;
+    let lastY = sniper.y;
+    let dropped = 0;
+    let locked = false;
+    for (let i = 0; i < 200; i += 1) {
+      engine.step(0.05);
+      const dx = sniper.x - lastX;
+      const dy = sniper.y - lastY;
+      if (Math.hypot(dx, dy) > 0.04) {
+        if (prevDx !== 0 || prevDy !== 0) {
+          const dot = dx * prevDx + dy * prevDy;
+          const mag = Math.hypot(dx, dy) * Math.hypot(prevDx, prevDy);
+          if (dot / mag < -0.5) reversals += 1;
+        }
+        prevDx = dx;
+        prevDy = dy;
+      }
+      if (sniper.targetId) locked = true;
+      else if (locked) dropped += 1;
+      lastX = sniper.x;
+      lastY = sniper.y;
+    }
+    expect(locked).toBe(true);
+    expect(dropped).toBe(0);
+    expect(reversals).toBeLessThan(3);
   });
 
   it('pulls enemy units from its 6 tile distraction range even past their 5.5 tile sight range', () => {
@@ -1383,6 +1525,41 @@ describe('support cards', () => {
     expect(engine.playCard('enemy', 0, 464, 640).ok).toBe(true);
     forceHand(engine, 'enemy', 'ember-hatchling', 10);
     expect(engine.playCard('enemy', 0, 464, 700)).toEqual({ ok: false, reason: 'invalid-placement' });
+  });
+
+  it('previews which enemy units a dragged building would distract', () => {
+    const engine = makeEngine(61);
+    forceHand(engine, 'enemy', 'ironhide-calf', 10);
+    expect(engine.playCard('enemy', 0, 256, 320).ok).toBe(true);
+    const calf = engine.units.find((unit) => unit.team === 'enemy')!;
+    calf.x = 400;
+    calf.y = 400;
+    calf.speed = 0;
+
+    const building = CARDS_BY_ID['decoy-totem'].building!;
+    const preview = (x: number, y: number) =>
+      engine
+        .buildingDistractionTargets('player', x, y, building.radius, building.distractionRange)
+        .map((unit) => unit.id);
+
+    // Out of distraction range: no indicator. In range with no target: distracted.
+    expect(preview(400, 400 + building.distractionRange + 1)).toEqual([]);
+    expect(preview(400, 500)).toContain(calf.id);
+
+    // Calf locks a closer player unit: a farther totem does not distract it.
+    forceHand(engine, 'player', 'ember-hatchling', 10);
+    expect(engine.playCard('player', 0, 400, 560).ok).toBe(true);
+    const ally = engine.units.find((unit) => unit.team === 'player')!;
+    ally.x = 400;
+    ally.y = 430;
+    ally.speed = 0;
+    engine.step(0.05);
+    expect(calf.targetId).toBe(`u:${ally.id}`);
+    expect(preview(400, 500)).not.toContain(calf.id);
+    // A closer totem would distract it.
+    expect(preview(400, 420)).toContain(calf.id);
+    // The calf is not distracted once the building is actually placed far away.
+    expect(preview(200, 400)).toEqual([]);
   });
 
   it('Decoy Totem expires after its lifetime', () => {

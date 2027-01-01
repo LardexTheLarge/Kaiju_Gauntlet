@@ -106,6 +106,7 @@ dd {
    Main scroll area and shared buttons
    -------------------------------------------------------------------------- */
 
+/* The mouse wheel, touch and keys scroll every tab; no scroll bar is shown. */
 .main {
   flex: 1 1 auto;
   min-height: 0;
@@ -113,26 +114,11 @@ dd {
   overflow-y: auto;
   padding: var(--pad);
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: #24424a transparent;
-}
-
-.main::-webkit-scrollbar {
-  width: 8px;
-}
-
-.main::-webkit-scrollbar-thumb {
-  border-radius: 8px;
-  background: #24424a;
-}
-
-/* Deck tab: scrolls with touch or keys, hides the bar; the mouse wheel never scrolls. */
-.app-shell[data-tab="decks"] .main {
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
 
-.app-shell[data-tab="decks"] .main::-webkit-scrollbar {
+.main::-webkit-scrollbar {
   display: none;
   width: 0;
 }
@@ -1251,6 +1237,11 @@ dd {
   opacity: 1;
 }
 
+.modal-card::-webkit-scrollbar {
+  display: none;
+  width: 0;
+}
+
 .modal-card {
   position: relative;
   display: flex;
@@ -1260,6 +1251,8 @@ dd {
   width: min(100%, 320px);
   max-height: calc(100dvh - 40px);
   overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   padding: 20px 18px 16px;
   border: 1px solid var(--panel-line-strong);
   border-radius: 20px;
@@ -1745,7 +1738,8 @@ dd {
   flex-direction: column;
   gap: 7px;
   padding: 6px 10px calc(10px + env(safe-area-inset-bottom));
-  background: linear-gradient(180deg, rgba(6, 13, 15, 0.15), rgba(6, 13, 15, 0.9));
+  border-top: 1px solid #6b7982;
+  background: linear-gradient(180deg, #56626b, #3d474e);
 }
 
 .hand-row {

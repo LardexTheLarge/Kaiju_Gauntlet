@@ -206,6 +206,7 @@ export class ArenaScene extends Phaser.Scene {
   private floaters: FloaterFx[] = [];
 
   private selectedCardId: CardId | null = null;
+  private draggingCard = false;
   private hover: HoverState = { x: 0, y: 0, inside: false };
   private clock = 0;
   private leaveHandler: (() => void) | null = null;
@@ -250,6 +251,11 @@ export class ArenaScene extends Phaser.Scene {
     if (this.game?.canvas) {
       this.game.canvas.style.cursor = cardId ? 'crosshair' : 'default';
     }
+  }
+
+  /** True while a hand card is held and dragged; gates the building distract preview. */
+  setDragging(dragging: boolean): void {
+    this.draggingCard = dragging;
   }
 
   /**
@@ -601,17 +607,17 @@ export class ArenaScene extends Phaser.Scene {
     const time = this.clock;
 
     // Open deployment sides stay marked after an enemy side tower is destroyed
-    // with an outline only, so the open zone never looks like river water. An
-    // open enemy side only reaches 4 tiles from the river.
+    // with one outline only, so the open zone never looks like river water. An
+    // open enemy side only reaches 4 tiles from the river. When both sides are
+    // open the outline runs across the whole width with no line in the middle.
     const openings = this.engine.deploymentOpenings('player');
-    const zoneTop = ARENA.riverTop - ARENA.openDeployDepth;
-    const zoneH = ARENA.openDeployDepth - ARENA.deployRiverPadding;
-    const halfW = ARENA.width / 2;
-    for (const side of ['left', 'right'] as const) {
-      if (!openings[side]) continue;
-      const x0 = side === 'left' ? 0 : halfW;
+    if (openings.left || openings.right) {
+      const halfW = ARENA.width / 2;
+      const x0 = openings.left ? 1.5 : halfW + 1.5;
+      const x1 = openings.right ? ARENA.width - 1.5 : halfW - 1.5;
+      const zoneTop = ARENA.riverTop - ARENA.openDeployDepth;
       g.lineStyle(3, TEAM_PALETTES.player.primary, 0.7);
-      g.strokeRect(x0 + 1.5, zoneTop + 1.5, halfW - 3, zoneH - 3);
+      g.strokeRect(x0, zoneTop + 1.5, x1 - x0, ARENA.openDeployDepth - 3);
     }
 
     // Active Mending Spring zones.
@@ -1090,6 +1096,31 @@ export class ArenaScene extends Phaser.Scene {
   // Units
   // ---------------------------------------------------------------------------
 
+  /**
+   * Building placement preview under the pointer. Returns null unless a
+   * building card is being dragged over a legal tile, so the distract
+   * indicator only shows while dragging the building in range.
+   */
+  private buildingPreview(): {
+    x: number;
+    y: number;
+    radius: number;
+    distractionRange: number;
+  } | null {
+    if (!this.selectedCardId || !this.draggingCard || !this.hover.inside) return null;
+    const card = getCard(this.selectedCardId);
+    const building = card.building;
+    if (!building) return null;
+    const snapped = snapToTile(this.hover.x, this.hover.y);
+    if (!this.engine.canPlaceCard(card, 'player', snapped.x, snapped.y)) return null;
+    return {
+      x: snapped.x,
+      y: snapped.y,
+      radius: building.radius,
+      distractionRange: building.distractionRange,
+    };
+  }
+
   private drawUnits(): void {
     this.syncUnitSprites();
 
@@ -1097,8 +1128,24 @@ export class ArenaScene extends Phaser.Scene {
     g.clear();
     const over = this.unitOverG;
     over.clear();
+    // Enemy units a dragged building would distract get a red glow and an !
+    // mark above them, only while a building card is being dragged in range.
+    const preview = this.buildingPreview();
+    const distracted = preview
+      ? new Set(
+          this.engine
+            .buildingDistractionTargets(
+              'player',
+              preview.x,
+              preview.y,
+              preview.radius,
+              preview.distractionRange,
+            )
+            .map((unit) => unit.id),
+        )
+      : null;
     for (const unit of this.engine.units) {
-      if (unit.health > 0) this.drawUnit(g, over, unit);
+      if (unit.health > 0) this.drawUnit(g, over, unit, Boolean(distracted?.has(unit.id)));
     }
   }
 
@@ -1169,6 +1216,7 @@ export class ArenaScene extends Phaser.Scene {
     g: Phaser.GameObjects.Graphics,
     over: Phaser.GameObjects.Graphics,
     unit: UnitEntity,
+    distracted = false,
   ): void {
     const p = TEAM_PALETTES[unit.team];
     const bodyColor = colorNumber(getCard(unit.cardId).color);
@@ -1192,6 +1240,17 @@ export class ArenaScene extends Phaser.Scene {
       const pulse = (this.clock * 0.75 + unit.id * 0.31) % 1;
       g.lineStyle(2, bodyColor, (1 - pulse) * 0.5);
       g.strokeCircle(x, y, r + 10 + pulse * 20);
+    }
+
+    // Red glow on an enemy unit that the dragged building would distract.
+    if (distracted) {
+      const pulse = 0.5 + 0.5 * Math.sin(this.clock * 9);
+      over.fillStyle(0xdc2626, 0.2 + pulse * 0.12);
+      over.fillCircle(x, y, r + 10 + pulse * 2);
+      over.lineStyle(3, 0xdc2626, 0.88);
+      over.strokeCircle(x, y, r + 8 + pulse * 2);
+      over.lineStyle(1.6, 0xfecaca, 0.8);
+      over.strokeCircle(x, y, r + 13 + pulse * 2);
     }
 
     // Visible hit box: a team-colored ring around the smaller body.
@@ -1228,6 +1287,21 @@ export class ArenaScene extends Phaser.Scene {
     over.fillStyle(p.primary, 1);
     if (ratio > 0) {
       over.fillRoundedRect(barX, barY, Math.max(3, barW * ratio), barH, 3);
+    }
+
+    // ! mark above an enemy unit that the dragged building would distract.
+    if (distracted) {
+      const bx = x;
+      const by = barY - 16;
+      over.fillStyle(0x7f1d1d, 0.95);
+      over.fillCircle(bx, by, 10.5);
+      over.fillStyle(0xdc2626, 1);
+      over.fillCircle(bx, by, 8.5);
+      over.lineStyle(1.6, 0xffffff, 0.9);
+      over.strokeCircle(bx, by, 8.5);
+      over.fillStyle(0xffffff, 1);
+      over.fillRoundedRect(bx - 1.8, by - 5.4, 3.6, 6.6, 1.6);
+      over.fillCircle(bx, by + 4.1, 1.9);
     }
 
     // Small green plus when a unit is being healed.
