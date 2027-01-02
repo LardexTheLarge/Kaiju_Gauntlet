@@ -118,25 +118,6 @@ export function insideRock(x: number, y: number, pad = 0): boolean {
   );
 }
 
-/**
- * Clamps a point into the playable area. If the point lands in the river
- * outside a bridge, it moves to the nearest bank so ground units never spawn
- * in water.
- */
-export function toPlayableGround(x: number, y: number, clearance = 0): Point {
-  const b = ARENA.bounds;
-  const px = clamp(x, b.left + clearance, b.right - clearance);
-  const py = clamp(y, b.top + clearance, b.bottom - clearance);
-  if (isInWaterOffBridge(px, py, clearance)) {
-    const nearTop = py < (ARENA.riverTop + ARENA.riverBottom) / 2;
-    return {
-      x: px,
-      y: nearTop ? ARENA.riverTop - ARENA.riftGroundInset : ARENA.riverBottom + ARENA.riftGroundInset,
-    };
-  }
-  return { x: px, y: py };
-}
-
 // ---------------------------------------------------------------------------
 // Lane roads: a 90 degree path with a 3.5 x 3.5 tile square under each side
 // tower and a 4.5 x 4.5 tile square under each main tower

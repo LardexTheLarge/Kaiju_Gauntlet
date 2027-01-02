@@ -1040,8 +1040,9 @@ describe('towers, main tower and spells', () => {
     const spawnEvent = engine
       .drainEvents()
       .find((event) => event.type === 'unit-spawned' && event.team === 'player');
-    expect(spawnEvent && spawnEvent.type === 'unit-spawned' ? spawnEvent.x : -1).toBeCloseTo(288, 5);
-    expect(spawnEvent && spawnEvent.type === 'unit-spawned' ? spawnEvent.y : -1).toBeCloseTo(700, 5);
+    // The hatchling lands on the nearest legal unit tile to the cast spot.
+    expect(spawnEvent && spawnEvent.type === 'unit-spawned' ? spawnEvent.x : -1).toBeCloseTo(272, 5);
+    expect(spawnEvent && spawnEvent.type === 'unit-spawned' ? spawnEvent.y : -1).toBeCloseTo(688, 5);
     expect(Math.hypot((hatchling?.x ?? 0) - 288, (hatchling?.y ?? 0) - 700)).toBeLessThan(60);
 
     // A Rift cast in the river still drops its hatchling on playable ground.
@@ -1056,7 +1057,7 @@ describe('towers, main tower and spells', () => {
     expect(arenaHalfAt(second.y)).not.toBe('water');
   });
 
-  it('drops a Rift Toss hatchling outside a tower when cast onto the tower', () => {
+  it('places a Rift Toss hatchling like a unit from hand, not on an enemy tower', () => {
     const engine = makeEngine(47);
     const tower = getTower(engine, 'enemy', 'left');
     forceHand(engine, 'player', 'rift-toss', 10);
@@ -1068,10 +1069,85 @@ describe('towers, main tower and spells', () => {
       .find((event) => event.type === 'unit-spawned' && event.team === 'player');
     expect(spawn && spawn.type === 'unit-spawned' ? spawn.kind : null).toBe('hatchling');
     if (!spawn || spawn.type !== 'unit-spawned') return;
+    // The cast spot is on an enemy tower, so the hatchling goes to the nearest
+    // legal hand-placement tile: the caster's half, clear of the tower.
+    expect(spawn.y).toBeGreaterThanOrEqual(ARENA.riverBottom + ARENA.deployRiverPadding);
+    expect(engine.canPlaceCard(CARDS_BY_ID['ember-hatchling'], 'player', spawn.x, spawn.y)).toBe(true);
     expect(distanceToSquare(spawn.x, spawn.y, tower.x, tower.y, tower.radius)).toBeGreaterThanOrEqual(
       CARDS_BY_ID['ember-hatchling'].unit!.radius - 0.01,
     );
     expect(arenaHalfAt(spawn.y)).not.toBe('water');
+  });
+
+  it('places a Rift Toss hatchling on an open enemy side only inside the open zone', () => {
+    const engine = makeEngine(49);
+    const tower = getTower(engine, 'enemy', 'left');
+    tower.health = 0;
+    forceHand(engine, 'player', 'rift-toss', 10);
+    expect(engine.playCard('player', 0, tower.x, tower.y).ok).toBe(true);
+    engine.drainEvents();
+    engine.step(1.0);
+    const spawn = engine
+      .drainEvents()
+      .find((event) => event.type === 'unit-spawned' && event.team === 'player');
+    expect(spawn && spawn.type === 'unit-spawned' ? spawn.kind : null).toBe('hatchling');
+    if (!spawn || spawn.type !== 'unit-spawned') return;
+    expect(spawn.x).toBeLessThan(ARENA.width / 2);
+    expect(spawn.y).toBeGreaterThanOrEqual(ARENA.riverTop - ARENA.openDeployDepth);
+    expect(spawn.y).toBeLessThanOrEqual(ARENA.riverTop - ARENA.deployRiverPadding);
+    expect(engine.canPlaceCard(CARDS_BY_ID['ember-hatchling'], 'player', spawn.x, spawn.y)).toBe(true);
+  });
+
+  it('keeps allied melee units on the bridge deck without jumping or swapping', () => {
+    const engine = makeEngine(1);
+    forceHand(engine, 'enemy', 'shellback-brute');
+    expect(engine.playCard('enemy', 0, 112, 464).ok).toBe(true);
+    for (let i = 0; i < 3; i += 1) {
+      forceHand(engine, 'player', 'ironhide-calf');
+      expect(engine.playCard('player', 0, 112, 592).ok).toBe(true);
+    }
+    const brute = engine.units.find((unit) => unit.team === 'enemy')!;
+    const allies = engine.units.filter((unit) => unit.team === 'player');
+    allies.forEach((unit, index) => {
+      unit.x = 112;
+      unit.y = 560 + index * 22;
+    });
+    const bridge = ARENA.bridges[0];
+    let previous = new Map<number, { x: number; y: number }>();
+    let previousGap = new Map<number, number>();
+    let maxStep = 0;
+    let suddenSwaps = 0;
+    for (let tick = 0; tick < 200; tick += 1) {
+      engine.step(0.05);
+      const alive = allies.filter((unit) => unit.health > 0);
+      for (const unit of alive) {
+        const old = previous.get(unit.id);
+        if (old) maxStep = Math.max(maxStep, Math.hypot(unit.x - old.x, unit.y - old.y));
+        if (arenaHalfAt(unit.y) === 'water') {
+          expect(Math.abs(unit.x - bridge.x)).toBeLessThanOrEqual(ARENA.bridgeHalfWidth + 1e-6);
+        }
+      }
+      const gaps = new Map(
+        alive.map((unit) => [unit.id, Math.hypot(unit.x - brute.x, unit.y - brute.y)]),
+      );
+      for (const a of alive) {
+        for (const b of alive) {
+          if (a.id >= b.id) continue;
+          const before = previousGap.get(a.id);
+          const otherBefore = previousGap.get(b.id);
+          if (before === undefined || otherBefore === undefined) continue;
+          const gapBefore = before - otherBefore;
+          const gapAfter = gaps.get(a.id)! - gaps.get(b.id)!;
+          if (gapBefore * gapAfter < 0 && Math.abs(gapAfter - gapBefore) > 8) suddenSwaps += 1;
+        }
+      }
+      previous = new Map(alive.map((unit) => [unit.id, { x: unit.x, y: unit.y }]));
+      previousGap = gaps;
+    }
+    // A bridge-center snap is 24 px in one tick; normal walking is under 4 px.
+    expect(maxStep).toBeLessThan(6);
+    expect(suddenSwaps).toBe(0);
+    expect(brute.health).toBeGreaterThan(0);
   });
 
   it('tower attacks use the side-tower damage values', () => {
@@ -1246,12 +1322,22 @@ describe('support cards', () => {
     // An enemy hatchling spawned near the totem also turns on it.
     forceHand(engine, 'enemy', 'rift-toss', 10);
     expect(engine.playCard('enemy', 0, 390, 590).ok).toBe(true);
+    engine.drainEvents();
     engine.step(1.0);
     const hatchling = engine.units.find(
       (unit) => unit.team === 'enemy' && unit.kind === 'hatchling',
     )!;
+    const spawnEvent = engine
+      .drainEvents()
+      .find((event) => event.type === 'unit-spawned' && event.team === 'enemy' && event.kind === 'hatchling');
+    // A spell-spawned unit follows hand placement, so it starts on the enemy
+    // half and walks down to the totem inside the distraction range.
+    expect(spawnEvent && spawnEvent.type === 'unit-spawned' ? spawnEvent.y : -1).toBeLessThanOrEqual(
+      ARENA.riverTop - ARENA.deployRiverPadding,
+    );
+    expect(hatchling.targetId).toBe(`u:${totem.id}`);
     const totemHealth = totem.health;
-    engine.step(1.0);
+    engine.step(2.5);
     expect(hatchling.targetId).toBe(`u:${totem.id}`);
     expect(totem.health).toBeLessThan(totemHealth);
   });

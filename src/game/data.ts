@@ -158,8 +158,6 @@ export const ARENA = {
   deployRiverPadding: tiles(0.25),
   /** After a side tower falls, the open enemy area reaches only this far from the river. */
   openDeployDepth: tiles(4),
-  /** Extra inset used when a Rift Toss spawn must be moved onto ground. */
-  riftGroundInset: tiles(0.375),
   /**
    * Half-size of the white lane plaza square (3.5 x 3.5 tiles) painted under
    * each side tower. The plaza stays painted after the tower falls.

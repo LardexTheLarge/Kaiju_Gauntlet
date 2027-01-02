@@ -11,7 +11,7 @@ import {
 } from '../game/data';
 import { MatchEngine, type BattleEvent, type EndReason } from '../game/engine';
 import { snapToTile } from '../game/pathing';
-import { randomSeed } from '../game/rng';
+import { createRng, randomSeed } from '../game/rng';
 import { createArenaSceneClass, type ArenaBridge, type ArenaScene } from './arena-scene';
 import { cardArt } from './card-art';
 import { icon } from './icons';
@@ -52,6 +52,31 @@ function energySegmentsMarkup(): string {
   }).join('');
 }
 
+/** Scattered visual-only rocks for the ground around the arena (seeded, so they never move). */
+function groundRocksMarkup(): string {
+  const rng = createRng(0x51a7c0de);
+  const rocks: string[] = [];
+  for (let i = 0; i < 26; i += 1) {
+    const x = (3 + rng() * 94).toFixed(2);
+    const y = (2 + rng() * 96).toFixed(2);
+    const size = (17 + rng() * 25).toFixed(1);
+    const rotate = (-30 + rng() * 60).toFixed(1);
+    const tone = i % 3;
+    const main = tone === 0 ? '#76878f' : tone === 1 ? '#6b7c85' : '#5f7079';
+    const light = tone === 2 ? '#94a6ae' : '#9fb0b8';
+    const dark = tone === 1 ? '#44535c' : '#4b5a63';
+    rocks.push(
+      `<svg class="ground-rock" viewBox="0 0 48 42" aria-hidden="true" style="left:${x}%;top:${y}%;width:${size}px;transform:translate(-50%,-50%) rotate(${rotate}deg)">` +
+        `<ellipse cx="26" cy="36" rx="19" ry="6" fill="#0b2a45" opacity=".28"/>` +
+        `<path d="M5 28 8 14 16 5 31 3 42 12 46 27 37 37 13 38Z" fill="${main}" stroke="#2c3a42" stroke-width="2" stroke-linejoin="round"/>` +
+        `<path d="M8 14 16 5 31 3 42 12 26 17 14 18Z" fill="${light}" opacity=".85"/>` +
+        `<path d="M26 17 42 12 46 27 37 37 25 31Z" fill="${dark}" opacity=".9"/>` +
+        `</svg>`,
+    );
+  }
+  return rocks.join('');
+}
+
 interface KaijuDevWindow {
   __kaijuBattle?: { engine: MatchEngine; session: BattleSession };
 }
@@ -63,6 +88,7 @@ export class BattleSession {
 
   private view!: HTMLElement;
   private stage!: HTMLElement;
+  private arenaFrame!: HTMLElement;
   private arenaShell!: HTMLElement;
   private arenaHost!: HTMLElement;
   private handRow!: HTMLElement;
@@ -158,20 +184,23 @@ export class BattleSession {
   private template(): string {
     return `
       <div class="battle-view" id="battle-view">
+        <div class="battle-ground" aria-hidden="true">${groundRocksMarkup()}</div>
         <div class="battle-stage" id="battle-stage">
-          <div class="arena-shell" id="arena-shell">
-            <div class="arena-host" id="arena-host"></div>
-            <div class="arena-hud">
-              <div class="opponent-chip">
-                <span class="opponent-sigil" aria-hidden="true">${icon('claw')}</span>
-                <strong><span class="opp-name-full">${OPPONENT.name}</span><span class="opp-name-short">${OPPONENT.shortName}</span></strong>
-              </div>
-              <div class="timer-chip" id="timer-chip" aria-live="off">
-                <span class="timer-phase" id="timer-phase"></span>
-                <span class="timer-value" id="timer-value">3:00</span>
-              </div>
-              <div class="arena-banner" id="arena-banner" aria-live="polite">
-                <span class="arena-banner__title" id="arena-banner-title"></span>
+          <div class="arena-frame" id="arena-frame">
+            <div class="arena-shell" id="arena-shell">
+              <div class="arena-host" id="arena-host"></div>
+              <div class="arena-hud">
+                <div class="opponent-chip">
+                  <span class="opponent-sigil" aria-hidden="true">${icon('claw')}</span>
+                  <strong><span class="opp-name-full">${OPPONENT.name}</span><span class="opp-name-short">${OPPONENT.shortName}</span></strong>
+                </div>
+                <div class="timer-chip" id="timer-chip" aria-live="off">
+                  <span class="timer-phase" id="timer-phase"></span>
+                  <span class="timer-value" id="timer-value">3:00</span>
+                </div>
+                <div class="arena-banner" id="arena-banner" aria-live="polite">
+                  <span class="arena-banner__title" id="arena-banner-title"></span>
+                </div>
               </div>
             </div>
           </div>
@@ -202,6 +231,7 @@ export class BattleSession {
 
     this.view = q('battle-view');
     this.stage = q('battle-stage');
+    this.arenaFrame = q('arena-frame');
     this.arenaShell = q('arena-shell');
     this.arenaHost = q('arena-host');
     this.handRow = q('hand-row');
@@ -249,7 +279,7 @@ export class BattleSession {
   // ---------------------------------------------------------------------------
 
   private fitArena(): void {
-    if (this.destroyed || !this.stage || !this.arenaShell) return;
+    if (this.destroyed || !this.stage || !this.arenaFrame || !this.arenaShell) return;
     // clientWidth/clientHeight include the stage padding, so subtract it to fit the content box.
     const stageStyle = window.getComputedStyle(this.stage);
     const stageWidth =
@@ -262,11 +292,18 @@ export class BattleSession {
     const dockPad = dockStyle
       ? parseFloat(dockStyle.paddingLeft || '0') + parseFloat(dockStyle.paddingRight || '0')
       : 0;
-    const availableWidth = Math.min(stageWidth, Math.max(1, this.view.clientWidth - dockPad));
+    const frameStyle = window.getComputedStyle(this.arenaFrame);
+    const wallWidth =
+      parseFloat(frameStyle.paddingLeft || '0') + parseFloat(frameStyle.paddingRight || '0');
+    const wallHeight =
+      parseFloat(frameStyle.paddingTop || '0') + parseFloat(frameStyle.paddingBottom || '0');
+    const availableWidth =
+      Math.min(stageWidth, Math.max(1, this.view.clientWidth - dockPad)) - wallWidth;
     const availableHeight =
       this.stage.clientHeight -
       parseFloat(stageStyle.paddingTop || '0') -
-      parseFloat(stageStyle.paddingBottom || '0');
+      parseFloat(stageStyle.paddingBottom || '0') -
+      wallHeight;
     if (availableWidth < 10 || availableHeight < 10) return;
 
     const scale = Math.min(availableWidth / ARENA.width, availableHeight / ARENA.height);
@@ -276,6 +313,8 @@ export class BattleSession {
     this.arenaShell.style.height = `${height}px`;
     // The hand and Energy bar share the canvas width on every screen size.
     this.view.style.setProperty('--battle-w', `${width}px`);
+    // The outer ground tiles match the scaled arena tiles.
+    this.view.style.setProperty('--battle-tile', `${width / ARENA.cols}px`);
     this.game?.scale.refresh();
   }
 

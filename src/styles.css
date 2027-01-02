@@ -1501,18 +1501,56 @@ dd {
    Battle
    -------------------------------------------------------------------------- */
 
+/* The outer ground matches the arena floor; rocks are for looks only. */
 .battle-view {
-  background:
-    radial-gradient(120% 55% at 50% 0%, #10262b 0%, #071115 58%, #050c0e 100%);
+  --battle-tile: 22px;
+  --arena-wall: 14px;
+  background-color: #d2ecf8;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23d2ecf8'/%3E%3Crect width='32' height='32' fill='%23b9def2'/%3E%3Crect x='32' y='32' width='32' height='32' fill='%23b9def2'/%3E%3Cpath d='M0 0H64M0 32H64M0 64H64M0 0V64M32 0V64M64 0V64' fill='none' stroke='%231d4e89' stroke-opacity='.22' stroke-width='1.2'/%3E%3C/svg%3E");
+  background-size: calc(var(--battle-tile) * 2) calc(var(--battle-tile) * 2);
+  background-position: 50% 0;
+}
+
+.battle-ground {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ground-rock {
+  position: absolute;
+  display: block;
+  height: auto;
+  opacity: 0.92;
 }
 
 .battle-stage {
+  position: relative;
+  z-index: 1;
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
+}
+
+/* Rock wall border that separates the playable arena from the outer ground. */
+.arena-frame {
+  position: relative;
+  flex: none;
+  max-width: 100%;
+  padding: var(--arena-wall);
+  border-radius: 3px;
+  background-color: #2c3a42;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='14' viewBox='0 0 28 14'%3E%3Crect width='28' height='14' fill='%232c3a42'/%3E%3Crect x='1' y='1' width='12' height='5.4' rx='1.5' fill='%236b7c85'/%3E%3Crect x='14.5' y='1' width='12.5' height='5.4' rx='1.5' fill='%237d8f98'/%3E%3Crect x='1' y='7.6' width='6.6' height='5.4' rx='1.5' fill='%237d8f98'/%3E%3Crect x='9' y='7.6' width='11.6' height='5.4' rx='1.5' fill='%235a6b74'/%3E%3Crect x='22' y='7.6' width='5' height='5.4' rx='1.5' fill='%236b7c85'/%3E%3Cpath d='M2 2.2h9M15.5 2.2h10M2 8.8h4.6M10 8.8h9.6M23 8.8h3' stroke='%239fb0b8' stroke-width='1.1' stroke-linecap='round' opacity='.75'/%3E%3C/svg%3E");
+  background-size: calc(var(--arena-wall) * 2) var(--arena-wall);
+  background-repeat: repeat;
+  box-shadow:
+    0 0 0 1px #1f2b31,
+    0 10px 26px rgba(11, 42, 69, 0.35);
 }
 
 .arena-shell {
@@ -1733,13 +1771,14 @@ dd {
 
 .battle-dock {
   position: relative;
+  z-index: 1;
   flex: none;
   display: flex;
   flex-direction: column;
   gap: 7px;
   padding: 6px 10px calc(10px + env(safe-area-inset-bottom));
-  border-top: 1px solid #6b7982;
-  background: linear-gradient(180deg, #56626b, #3d474e);
+  border-top: 0;
+  background: transparent;
 }
 
 .hand-row {
@@ -1836,18 +1875,18 @@ dd {
 .energy-value {
   flex: none;
   min-width: 44px;
-  color: var(--blue-light);
+  color: #0a2a45;
   font-family: var(--font-display);
   font-size: 20px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   text-align: left;
-  text-shadow: 0 2px 8px rgba(56, 189, 248, 0.35);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.75), 0 0 10px rgba(255, 255, 255, 0.5);
 }
 
 .energy-row.is-full .energy-value {
-  color: #e0f2fe;
+  color: #0b3a66;
 }
 
 .energy-segments {

@@ -26,7 +26,6 @@ import {
   isInWaterOffBridge,
   nextWaypoint,
   segmentHitsSquare,
-  toPlayableGround,
   type DeploymentOpenings,
   type Point,
 } from './pathing';
@@ -802,46 +801,35 @@ export class MatchEngine {
     if (this.phase === 'ended') return;
 
     if (spell.kind === 'rift' && spell.spawnCardId) {
-      const spawn = this.groundSpawnPoint(spell.spawnCardId, spell.x, spell.y);
-      this.spawnUnit(spell.team, spell.spawnCardId, spawn.x, spawn.y);
+      const spawn = this.spellSpawnPoint(spell.spawnCardId, spell.team, spell.x, spell.y);
+      if (spawn) this.spawnUnit(spell.team, spell.spawnCardId, spawn.x, spawn.y);
     }
   }
 
   /**
-   * Nearest free ground point for a unit spawned by a spell: not in water off
-   * a bridge, not inside a standing tower, building or rock, and inside
-   * the arena. So a Rift Toss cast onto a tower never drops a unit in it.
+   * Tile where a spell-spawned unit appears. Spell-spawned units follow the
+   * same placement rule as a unit played from hand: the spawn tile must be
+   * legal for that unit card (the caster's half, or an open enemy side up to
+   * 4 tiles from the river, and never on a tower, rock, river or standing
+   * building). The nearest legal tile to the cast spot wins. If no tile is
+   * legal, the spell still deals its damage and spawns no unit. Also used by
+   * the placement preview to mark the spawn tile.
    */
-  private groundSpawnPoint(cardId: CardId, x: number, y: number): Point {
-    const radius = getCard(cardId).unit?.radius ?? 0;
-    const b = ARENA.bounds;
-    const blocked = (px: number, py: number): boolean => {
-      if (px < b.left + radius || px > b.right - radius) return true;
-      if (py < b.top + radius || py > b.bottom - radius) return true;
-      if (isInWaterOffBridge(px, py)) return true;
-      if (insideRock(px, py, radius)) return true;
-      for (const tower of this.towers) {
-        if (tower.health <= 0) continue;
-        if (distanceToSquare(px, py, tower.x, tower.y, tower.radius) < radius) return true;
-      }
-      for (const unit of this.units) {
-        if (!unit.isBuilding || unit.health <= 0) continue;
-        if (distance(px, py, unit.x, unit.y) < radius + unit.radius) return true;
-      }
-      return false;
-    };
-    const start = toPlayableGround(x, y, 10);
-    if (!blocked(start.x, start.y)) return start;
-    let best = start;
+  spellSpawnPoint(cardId: CardId, team: Team, x: number, y: number): Point | null {
+    const card = getCard(cardId);
+    if (!card.unit && !card.building) return null;
+    const tile = ARENA.tile;
+    let best: Point | null = null;
     let bestDist = Number.POSITIVE_INFINITY;
-    for (let dy = -6; dy <= 6; dy += 1) {
-      for (let dx = -6; dx <= 6; dx += 1) {
-        const candidate = toPlayableGround(x + dx * ARENA.tile, y + dy * ARENA.tile, 10);
-        if (blocked(candidate.x, candidate.y)) continue;
-        const d = distance(candidate.x, candidate.y, x, y);
+    for (let row = 0; row < ARENA.rows; row += 1) {
+      for (let col = 0; col < ARENA.cols; col += 1) {
+        const cx = (col + 0.5) * tile;
+        const cy = (row + 0.5) * tile;
+        if (!this.canPlaceCard(card, team, cx, cy)) continue;
+        const d = distance(cx, cy, x, y);
         if (d < bestDist) {
           bestDist = d;
-          best = candidate;
+          best = { x: cx, y: cy };
         }
       }
     }
@@ -1211,14 +1199,13 @@ export class MatchEngine {
   private keepOnGround(unit: UnitEntity): void {
     unit.x = clamp(unit.x, ARENA.bounds.left, ARENA.bounds.right);
     unit.y = clamp(unit.y, ARENA.bounds.top, ARENA.bounds.bottom);
-    if (
-      arenaHalfAt(unit.y) === 'water' &&
-      !ARENA.bridges.some((bridge) => Math.abs(unit.x - bridge.x) <= ARENA.bridgeHalfWidth)
-    ) {
+    if (arenaHalfAt(unit.y) === 'water') {
       const nearest = ARENA.bridges.reduce((best, bridge) =>
         Math.abs(unit.x - bridge.x) < Math.abs(unit.x - best.x) ? bridge : best,
       );
-      unit.x = nearest.x;
+      // Stay on the deck by clamping to the bridge edge. Never snap to the
+      // bridge center: a snap makes a pushed unit jump across the deck.
+      unit.x = clamp(unit.x, nearest.x - ARENA.bridgeHalfWidth, nearest.x + ARENA.bridgeHalfWidth);
     }
   }
 

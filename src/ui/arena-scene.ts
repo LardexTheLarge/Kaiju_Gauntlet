@@ -764,7 +764,7 @@ export class ArenaScene extends Phaser.Scene {
           if (!inBounds) continue;
           if (cy > ARENA.riverTop && cy < ARENA.riverBottom) continue;
           if (this.engine.canPlaceCard(card, 'player', cx, cy)) continue;
-          g.fillStyle(0xdc2626, 0.16 + pulse * 0.04);
+          g.fillStyle(0x991b1b, 0.42 + pulse * 0.05);
           g.fillRect(c * tile, r * tile, tile, tile);
         }
       }
@@ -807,6 +807,29 @@ export class ArenaScene extends Phaser.Scene {
       g.lineBetween(hx, hy - 10, hx, hy + 10);
       g.fillStyle(0x0b2a45, 0.92);
       g.fillCircle(hx, hy, 2.5);
+
+      // Spell-spawned units follow hand placement, so mark the tile where the
+      // unit will appear (the nearest legal unit tile to the cast spot).
+      if (spell.kind === 'rift' && spell.spawnCardId) {
+        const spawnCard = getCard(spell.spawnCardId);
+        const spawn = this.engine.spellSpawnPoint(spell.spawnCardId, 'player', hx, hy);
+        if (spawn) {
+          const spawnColor = colorNumber(spawnCard.color);
+          const sc = Math.floor(spawn.x / tile);
+          const sr = Math.floor(spawn.y / tile);
+          const hr = spawnCard.unit?.visualRadius ?? tile * 0.55;
+          g.fillStyle(spawnColor, 0.3);
+          g.fillRect(sc * tile, sr * tile, tile, tile);
+          g.lineStyle(2.2, spawnColor, 0.95);
+          g.strokeRect(sc * tile + 1, sr * tile + 1, tile - 2, tile - 2);
+          g.fillStyle(0x0b2a45, 0.32);
+          g.fillCircle(spawn.x, spawn.y, hr + 6);
+          g.fillStyle(spawnColor, 0.45);
+          g.fillCircle(spawn.x, spawn.y, hr + 1);
+          g.lineStyle(2.2, 0x2563eb, 0.95);
+          g.strokeCircle(spawn.x, spawn.y, hr + 5);
+        }
+      }
       return;
     }
 
@@ -1174,31 +1197,8 @@ export class ArenaScene extends Phaser.Scene {
       }
       const dirX = unit.facingX || 0;
       const dirY = unit.facingY || (unit.team === 'player' ? -1 : 1);
-      // Squash the card art on the contact side as hit boxes touch, so the full
-      // size art meets instead of overlapping.
-      let squashX = 1;
-      let squashY = 1;
-      if (!unit.isBuilding) {
-        let worst = 0;
-        let sideHit = true;
-        for (const other of this.engine.units) {
-          if (other === unit || other.health <= 0) continue;
-          const dx = other.x - unit.x;
-          const dy = other.y - unit.y;
-          const dist = Math.hypot(dx, dy);
-          const art = unit.visualRadius + other.visualRadius;
-          if (dist >= art || dist < 1e-6) continue;
-          const touch = unit.radius + other.radius;
-          const squeeze = clamp((art - dist) / Math.max(1e-6, art - touch), 0, 1) * 0.3;
-          if (squeeze > worst) {
-            worst = squeeze;
-            sideHit = Math.abs(dx) >= Math.abs(dy);
-          }
-        }
-        if (sideHit) squashX = 1 - worst;
-        else squashY = 1 - worst;
-      }
-      sprite.setDisplaySize(height * 0.75 * squashX, height * squashY);
+      // The card art keeps its full asset size; the hit box is the smaller body.
+      sprite.setDisplaySize(height * 0.75, height);
       sprite.setPosition(unit.x + dirX * lunge, unit.y - r * 0.18 + dirY * lunge);
       sprite.setFlipX(!unit.isBuilding && unit.facingX < -0.15);
       if (unit.hitFlash > 0) sprite.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
@@ -1222,8 +1222,7 @@ export class ArenaScene extends Phaser.Scene {
     const bodyColor = colorNumber(getCard(unit.cardId).color);
     const x = unit.x;
     const y = unit.y;
-    // The card art keeps its asset size; the hit box is smaller, so art squishes
-    // together on the sides when bodies touch.
+    // The card art keeps its asset size; the hit box is the smaller body.
     const r = unit.visualRadius;
     const hit = unit.radius;
     const fx = unit.facingX || 0;

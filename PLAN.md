@@ -156,7 +156,7 @@ Card types:
 | 3 | Spore Sniper | Unit | Violet `#A78BFA` | 3 | Ranged attacker. Low health, medium damage, long reach. Attacks ground units, buildings and towers. |
 | 4 | Shellback Brute | Unit | Gold `#F5C518` | 4 | Slow tank. High health, low damage. Attacks **towers and buildings only**. Goes to an enemy Decoy Totem when it is inside its sight range. |
 | 5 | Meteor Call | Offensive | Red `#D92D3A` | 4 | A meteor falls on a chosen spot after a short delay. Big damage in a small circle. Deals less damage to towers. |
-| 6 | Rift Toss | Offensive | Deep red `#B4234F` | 3 | Opens a rift on a chosen spot. Small damage in a small circle, and drops one Ember Hatchling there. |
+| 6 | Rift Toss | Offensive | Deep red `#B4234F` | 3 | Opens a rift on a chosen spot. Small damage in a small circle, and drops one Ember Hatchling on the nearest legal unit tile to the cast spot. |
 | 7 | Mending Spring | Support | Green `#2FBF71` | 3 | Places a healing circle on a chosen spot for a few seconds. Friendly units inside get health back each second. Does not heal towers. |
 | 8 | Decoy Totem | Building | Lime green `#A3E635` | 3 | Places a building on your half. It does not attack. It pulls enemy units in its 6 tile distraction range onto itself when the totem is closer than their current target. Medium health, expires after 15 seconds. |
 
@@ -216,13 +216,16 @@ drawing or UI code:
   side; the bar number overlaps the bar's bottom edge. The main tower shows its health
   only after one side tower is destroyed. Placement snaps to the center of the tile under
   the cursor, and the legal tiles darken while a unit or building card is selected.
-  Unplaceable tiles turn transparent red only while the pointer is over a tile where the
-  card cannot go, and the river keeps its normal water color; locked areas have no color
-  otherwise. Open enemy sides are marked with one thin blue outline across the open sides
+  Unplaceable tiles turn a darker transparent red only while the pointer is over a tile
+  where the card cannot go, and the river keeps its normal water color; locked areas have
+  no color otherwise. Open enemy sides are marked with one thin blue outline across the open sides
   only, with no blue fill that could look like the river; the outline meets the river bank
   at the bottom and has no line in the middle when both sides are open. The canvas is the
-  same width as the hand and Energy bar; the hand and Energy bar sit in a gray dock, and
-  the timer is large and has no background box.
+  same width as the hand and Energy bar. The background around the arena and behind the
+  hand and Energy bar is the same light blue checkerboard ground as the arena, with
+  scattered visual-only rocks, and a rock wall frame separates the playable arena from
+  that outer ground; nothing can be placed on the outer ground. The timer is large and
+  has no background box.
 - **Pacing (updated December 2026):** unit names, spell names, health and damage stay the
   same, but movement, attack speed and tower attack speed are much slower. Energy gain is
   unchanged.
@@ -246,8 +249,8 @@ drawing or UI code:
   easy to follow.
 - **Units:** every unit has a **5.5 tile sight range** from its center. Each unit's hit
   box (body) radius is 70% of its asset radius, while the card art keeps its full asset
-  size; when two units touch, their art squashes (up to 30%) on the contact side so the
-  full-size art meets as the smaller hit boxes touch.
+  size. Units that touch do not squash or stretch; there is no squish effect in the
+  movement or drawing logic.
   Ember Hatchling
   420 HP / 72 damage / 1.35 s hit speed / 1.7 tiles per second; Ironhide Calf 860 HP /
   96 damage / 1.7 s / 1.1 tiles per second; Spore Sniper 390 HP / 88 damage / 2 s with a
@@ -260,8 +263,10 @@ drawing or UI code:
   point such as a bridge.
 - **Offense spells:** Meteor Call 540 damage, 2.5 tile radius, 35% damage to towers, 1.4 s
   delay. Rift Toss 130 damage, 2 tile radius, 50% damage to towers, 0.8 s delay, and spawns
-  one Ember Hatchling on the ground. Both show a telegraph on the target spot first and can
-  be placed anywhere in the arena.
+  one Ember Hatchling on the nearest legal unit tile to the cast spot, using the same rule
+  as a unit played from hand. Both show a telegraph on the target spot first and can
+  be placed anywhere in the arena. While Rift Toss is selected, the tile where its
+  hatchling will appear is marked on the field.
 - **Decoy Totem:** a **Building** card. 720 health, 15 s lifetime, **6 tile distraction
   range** (the range in which it pulls enemy units onto itself when the totem is closer
   than their current target), cannot attack. Must be placed on the caster's half of the
@@ -274,8 +279,10 @@ drawing or UI code:
   towers are destroyed), but only within **4 tiles of the river**; the area near the main
   tower stays locked. Units and buildings cannot be placed in the river, on a bridge, in
   a standing tower or another building, or on a rock. This holds for the player and
-  for the bot, and a Rift Toss cast onto a tower drops its hatchling on the nearest free
-  ground. There are only two bridges, one on the left and one on the right (2 tiles tall,
+  for the bot. A unit spawned by a spell (the Rift Toss hatchling) is treated like a unit
+  selected and placed from hand: it appears on the nearest tile that is legal for that
+  unit card to the cast spot, so it never lands on a tower or in the enemy half unless
+  that side is open. The spell itself still deals its damage anywhere. There are only two bridges, one on the left and one on the right (2 tiles tall,
   1.5 tiles wide); units cross the river only at those bridges. A unit keeps to the lane it
   was placed on and only moves to the other lane when its target is there (an enemy unit
   inside its sight range, or a building a building-only unit targets). A unit locks onto
@@ -300,7 +307,9 @@ drawing or UI code:
   for a point beside and past the body on the shorter side. Allied bodies are never
   steered around: a unit keeps walking forward and slips past the ally in front with body
   collision (allied bodies also slide sideways on contact), so two allies do not get stuck
-  at a choke point such as a bridge. Detours that would need water or the arena edge are
+  at a choke point such as a bridge. On a bridge deck a unit is clamped to the bridge edge,
+  never snapped to the center, so jammed allies do not jump across the deck or swap places.
+  Detours that would need water or the arena edge are
   skipped, so a heavy unit in a choke point pushes through. Units can pass a fallen side
   tower's spot because its full path plaza stays painted. A unit placed on a tile
   touching a tower slides around that tower instead of stalling. Units and buildings
